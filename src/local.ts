@@ -219,12 +219,16 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   });
   if (!queued.ok) {
     const detail = await queued.text().catch(() => "");
+    await removeUpload(image);
     throw new ToolError(
       `ComfyUI a refusé le workflow (HTTP ${queued.status}). Un nœud ou un modèle manque peut-être. ${detail.slice(0, 400)}`,
     );
   }
   const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
-  if (!promptId) throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  if (!promptId) {
+    await removeUpload(image);
+    throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  }
   return { promptId, uploaded: image, input, frames, fps, seed, started };
 }
 
@@ -301,8 +305,12 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
 
 /** Efface l’image téléversée dans ComfyUI, si son dossier d’entrée est connu. */
 async function cleanupUpload(job: LocalJob) {
+  await removeUpload(job.uploaded);
+}
+
+async function removeUpload(uploaded: string) {
   if (!config.comfyInputDir) return;
-  const target = path.resolve(config.comfyInputDir, job.uploaded);
+  const target = path.resolve(config.comfyInputDir, uploaded);
   if (!target.startsWith(path.resolve(config.comfyInputDir) + path.sep)) return;
   await unlink(target).catch(() => undefined);
 }

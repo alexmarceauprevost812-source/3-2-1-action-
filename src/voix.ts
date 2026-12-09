@@ -47,7 +47,7 @@ export async function listerVoix() {
   });
 }
 
-function run(cmd: string, args: string[], input?: string): Promise<{ code: number; err: string }> {
+export function run(cmd: string, args: string[], input?: string): Promise<{ code: number; err: string }> {
   return new Promise((resolve) => {
     let err = "";
     let child;
@@ -68,7 +68,7 @@ function run(cmd: string, args: string[], input?: string): Promise<{ code: numbe
   });
 }
 
-async function exists(p: string) {
+export async function exists(p: string) {
   return stat(p).then(() => true).catch(() => false);
 }
 
@@ -79,6 +79,20 @@ function outputFile(ext: string, wanted?: string) {
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
   return path.join(config.outputDir, `voix-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
+}
+
+/** Fabrique un fichier WAV avec Piper. */
+export async function genererWav(texte: string, dest: string, voix?: string, locuteur?: number) {
+  const modele = await trouverVoix(voix);
+  if (!(await exists(modele))) {
+    throw new ToolError(`Voix introuvable : ${modele}.`);
+  }
+  const args = ["-m", "piper", "-m", modele, "-f", dest];
+  if (locuteur !== undefined) args.push("--speaker", String(locuteur));
+  const piper = await run(config.piperPython, args, texte);
+  if (piper.code !== 0 || !(await exists(dest))) {
+    throw new ToolError(`Piper n’a pas réussi à lire « ${texte.slice(0, 40)} ». ${piper.err.slice(-300)}`);
+  }
 }
 
 export async function faireParler(input: VoixInput) {

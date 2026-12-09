@@ -6,6 +6,7 @@ import { config, configurationStatus } from "./config.js";
 import { animateImageLocal, fetchAnimationLocal, startAnimationLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
+import { monterFilm } from "./montage.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -237,6 +238,53 @@ export function createMcpServer(): McpServer {
       inputSchema: {},
     },
     async () => result(() => listerVoix()),
+  );
+
+  server.registerTool(
+    "monter_film",
+    {
+      title: "Monter le film",
+      description:
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse.",
+      inputSchema: {
+        scenes: z
+          .array(
+            z.object({
+              video_path: z.string().describe("Chemin absolu de la scène .mp4."),
+              garder_secondes: z.number().positive().optional().describe("Garder seulement le début de la scène (en secondes)."),
+              figer_fin_secondes: z.number().min(0).max(10).optional().describe("Figer la dernière image N secondes."),
+            }),
+          )
+          .min(1)
+          .max(40),
+        repliques: z
+          .array(
+            z.object({
+              texte: z.string().max(1000).optional(),
+              audio_path: z.string().optional(),
+              voix: z.string().optional().describe("siwis, tom, gilles, upmc… (voir lister_voix)"),
+              locuteur: z.number().int().min(0).max(20).optional(),
+              debut_secondes: z.number().min(0).describe("Moment où la réplique commence dans le film."),
+              hauteur: z.number().min(0.5).max(2).optional().describe("1 normal, 1.2 plus aigu, 0.85 plus grave."),
+              vitesse: z.number().min(0.5).max(2).optional().describe("1 normal, 1.3 plus rapide."),
+              volume: z.number().min(0).max(3).optional(),
+            }),
+          )
+          .max(60)
+          .optional(),
+        largeur: z.number().int().min(128).max(1920).optional(),
+        hauteur_video: z.number().int().min(128).max(1920).optional(),
+        images_par_seconde: z.number().int().min(8).max(60).optional(),
+        output_path: z.string().optional(),
+      },
+    },
+    async (args) => {
+      try {
+        return videoContent((await monterFilm(args as never)) as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
   );
 
   return server;

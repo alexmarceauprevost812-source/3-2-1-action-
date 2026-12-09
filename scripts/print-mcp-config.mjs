@@ -9,9 +9,6 @@ console.log(
         "3-2-1-action": {
           command: "node",
           args: [path.join(root, "dist", "index.js")],
-          env: {
-            VIDEO_BACKEND: "local",
-          },
         },
       },
     },

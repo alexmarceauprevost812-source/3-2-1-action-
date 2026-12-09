@@ -25,6 +25,10 @@ export type LocalAnimationInput = MediaInput & {
   output_path?: string;
 };
 
+/** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
+const DEFAULT_NEGATIVE =
+  "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走";
+
 const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".gif", ".webp"];
 const MIME: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -189,7 +193,6 @@ type LocalJob = {
 
 /** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
 const jobs = new Map<string, LocalJob>();
-let jobCounter = 0;
 
 async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   const workflow = await loadWorkflow();
@@ -201,8 +204,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
     __IMAGE__: image,
     __PROMPT__: input.prompt,
     __NEGATIVE__:
-      input.negative_prompt ||
-      "flou, déformation, basse qualité, saccades, image figée, doigts en trop",
+      input.negative_prompt || DEFAULT_NEGATIVE,
     __FRAMES__: frames,
     __FPS__: fps,
     __SEED__: seed,
@@ -306,8 +308,8 @@ export async function animateImageLocal(input: LocalAnimationInput) {
 /** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */
 export async function startAnimationLocal(input: LocalAnimationInput) {
   const job = await submitLocal(input);
-  jobCounter += 1;
-  const numero = String(jobCounter);
+  // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
+  const numero = randomUUID().replace(/-/g, "").slice(0, 12);
   jobs.set(numero, job);
   const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
     | { queue_pending?: unknown[]; queue_running?: unknown[] }

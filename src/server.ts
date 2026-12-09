@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
 import { animateImageLocal, fetchAnimationLocal, startAnimationLocal } from "./local.js";
 import { publicError } from "./errors.js";
-import { faireParler } from "./voix.js";
+import { faireParler, listerVoix } from "./voix.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -212,6 +212,8 @@ export function createMcpServer(): McpServer {
         "Lit une phrase à voix haute avec une voix française locale et gratuite (Piper). Si video_path est donné, colle la voix sur la vidéo à partir de debut_secondes et renvoie la vidéo avec le son ; sinon, renvoie un fichier audio WAV.",
       inputSchema: {
         texte: z.string().min(1).max(1000).describe("La phrase à dire."),
+        voix: z.string().optional().describe("Nom court de la voix (ex. siwis, tom, gilles, upmc). Voir lister_voix."),
+        locuteur: z.number().int().min(0).max(20).optional().describe("Numéro du locuteur pour les voix à plusieurs personnes (ex. upmc : 0 ou 1)."),
         video_path: z.string().optional().describe("Chemin absolu d’une vidéo .mp4 sur laquelle coller la voix."),
         debut_secondes: z.number().min(0).max(60).default(0).describe("Moment où la voix commence dans la vidéo."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du fichier à créer."),
@@ -225,6 +227,16 @@ export function createMcpServer(): McpServer {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }
     },
+  );
+
+  server.registerTool(
+    "lister_voix",
+    {
+      title: "Lister les voix installées",
+      description: "Donne la liste des voix Piper installées, à utiliser avec faire_parler (paramètre voix).",
+      inputSchema: {},
+    },
+    async () => result(() => listerVoix()),
   );
 
   return server;

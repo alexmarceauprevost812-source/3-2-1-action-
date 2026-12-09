@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -13,10 +13,39 @@ import { ToolError } from "./errors.js";
 
 export type VoixInput = {
   texte: string;
+  voix?: string;
+  locuteur?: number;
   video_path?: string;
   debut_secondes?: number;
   output_path?: string;
 };
+
+/** Trouve le fichier .onnx d'une voix : « tom » → voix/fr_FR-tom-medium.onnx. */
+async function trouverVoix(nom?: string): Promise<string> {
+  if (!nom) return config.piperVoix;
+  if (!/^[A-Za-z0-9_-]+$/.test(nom)) throw new ToolError("Nom de voix invalide.");
+  const dossier = path.dirname(config.piperVoix);
+  const fichiers = (await readdir(dossier).catch(() => [] as string[])).filter((f) => f.endsWith(".onnx"));
+  const exact = fichiers.find((f) => f === `${nom}.onnx`);
+  const proche = fichiers.find((f) => f.toLowerCase().includes(`-${nom.toLowerCase()}-`));
+  const choix = exact ?? proche;
+  if (!choix) {
+    const dispo = fichiers.map((f) => f.replace(/\.onnx$/, "")).join(", ") || "aucune";
+    throw new ToolError(`Voix « ${nom} » introuvable. Voix installées : ${dispo}.`);
+  }
+  return path.join(dossier, choix);
+}
+
+/** Liste les voix installées. */
+export async function listerVoix() {
+  const dossier = path.dirname(config.piperVoix);
+  const fichiers = (await readdir(dossier).catch(() => [] as string[])).filter((f) => f.endsWith(".onnx"));
+  return fichiers.map((f) => {
+    const id = f.replace(/\.onnx$/, "");
+    const court = id.split("-")[1] ?? id;
+    return { nom: court, fichier: id };
+  });
+}
 
 function run(cmd: string, args: string[], input?: string): Promise<{ code: number; err: string }> {
   return new Promise((resolve) => {
@@ -55,9 +84,10 @@ function outputFile(ext: string, wanted?: string) {
 export async function faireParler(input: VoixInput) {
   const texte = input.texte.trim();
   if (!texte) throw new ToolError("Écris une phrase à faire dire.");
-  if (!(await exists(config.piperVoix))) {
+  const modele = await trouverVoix(input.voix);
+  if (!(await exists(modele))) {
     throw new ToolError(
-      `Voix introuvable : ${config.piperVoix}. Télécharge-la avec : python -m piper.download_voices --data-dir voix fr_FR-siwis-medium`,
+      `Voix introuvable : ${modele}. Télécharge-la avec : python -m piper.download_voices --data-dir voix fr_FR-siwis-medium`,
     );
   }
 
@@ -65,7 +95,9 @@ export async function faireParler(input: VoixInput) {
   await mkdir(tmpDir, { recursive: true });
   const wav = path.join(tmpDir, "voix.wav");
   try {
-    const piper = await run(config.piperPython, ["-m", "piper", "-m", config.piperVoix, "-f", wav], texte);
+    const args = ["-m", "piper", "-m", modele, "-f", wav];
+    if (input.locuteur !== undefined) args.push("--speaker", String(input.locuteur));
+    const piper = await run(config.piperPython, args, texte);
     if (piper.code !== 0 || !(await exists(wav))) {
       throw new ToolError(
         `Piper n’a pas réussi à lire le texte. Installe-le avec « pip install piper-tts ». ${piper.err.slice(-300)}`,
@@ -78,7 +110,7 @@ export async function faireParler(input: VoixInput) {
       await mkdir(path.dirname(dest), { recursive: true });
       const data = await readFile(wav);
       await writeFile(dest, data, { flag: "wx" });
-      return { data, mimeType: "audio/wav", savedPath: dest, info: { statut: "termine", type: "voix", fichier_local: dest, texte } };
+      return { data, mimeType: "audio/wav", savedPath: dest, info: { statut: "termine", type: "voix", voix: path.basename(modele, ".onnx"), fichier_local: dest, texte } };
     }
 
     if (!path.isAbsolute(input.video_path) || !(await exists(input.video_path))) {

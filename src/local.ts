@@ -307,6 +307,24 @@ async function cleanupUpload(job: LocalJob) {
   await unlink(target).catch(() => undefined);
 }
 
+/**
+ * Efface l’image téléversée dès que ComfyUI a fini (ou au bout du délai max),
+ * même si personne ne vient chercher la vidéo.
+ */
+async function cleanupWhenDone(job: LocalJob) {
+  if (!config.comfyInputDir) return;
+  const deadline = job.started + config.comfyTimeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      if (await checkOnce(job.promptId)) break;
+    } catch {
+      break;
+    }
+    await wait(Math.max(config.comfyPollMs, 5000));
+  }
+  await cleanupUpload(job);
+}
+
 /** Mode direct : lance et attend la fin (pratique pour les clips courts). */
 export async function animateImageLocal(input: LocalAnimationInput) {
   const job = await submitLocal(input);
@@ -324,6 +342,7 @@ export async function startAnimationLocal(input: LocalAnimationInput) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
   jobs.set(numero, job);
+  void cleanupWhenDone(job);
   const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
     | { queue_pending?: unknown[]; queue_running?: unknown[] }
     | null;
@@ -351,12 +370,12 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) 
       throw error;
     }
     if (file) {
+      // On garde le numéro tant que la vidéo n’est pas bien enregistrée :
+      // si le téléchargement échoue, on peut réessayer.
+      await cleanupUpload(job);
+      const video = await finishLocal(job, file);
       jobs.delete(numero);
-      try {
-        return { pret: true as const, video: await finishLocal(job, file) };
-      } finally {
-        await cleanupUpload(job);
-      }
+      return { pret: true as const, video };
     }
     if (Date.now() >= deadline) break;
     await wait(config.comfyPollMs);

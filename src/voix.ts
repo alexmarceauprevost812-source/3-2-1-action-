@@ -52,7 +52,12 @@ export function run(cmd: string, args: string[], input?: string): Promise<{ code
     let err = "";
     let child;
     try {
-      child = spawn(cmd, args, { windowsHide: true });
+      // Sous Windows, Python lit l'entrée en cp1252 par défaut : « é » devenait « Ã© » et la voix
+      // épelait « A tilde ». On force l'UTF-8 pour que les accents (Noël, fêtes, après) soient bien lus.
+      child = spawn(cmd, args, {
+        windowsHide: true,
+        env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+      });
     } catch (error) {
       resolve({ code: -1, err: String(error) });
       return;

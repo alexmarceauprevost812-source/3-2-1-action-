@@ -1,14 +1,48 @@
+<p align="center">
+  <img src="docs/logo-sorcier.png" alt="Logo de 3-2-1-action : un sorcier encapuchonné aux yeux blancs, style néon orange" width="160">
+</p>
+
 # 3, 2, 1… Action !
 
-**Outil MCP pour les IA compatibles — pas une application.** Il permet à une IA de transformer une image en vraie vidéo et d’analyser une vidéo complète avec son audio, directement depuis une conversation.
+**Outil MCP pour les IA compatibles — pas une application.** Il permet à une IA de transformer une image en vraie vidéo, de lui donner une voix et de monter un petit film, directement depuis une conversation.
+
+<p align="center">
+  <img src="docs/demo-sorcier-matrix.gif" alt="Démo : le chapeau du sorcier se fond en capuchon, avec une pluie de 0 et de 1 qui tombe derrière lui" width="360">
+  <br><em>Fait avec 3-2-1-action depuis un chat : animation sur ma propre carte graphique, pluie Matrix ajoutée derrière le personnage.</em>
+</p>
+
+## 💸 100 % gratuit, 100 % local
+
+3-2-1-action fait des vidéos complètes (image animée, voix, musique, montage) **sans abonnement ni clé API**. Tout est calculé par ta propre carte graphique.
+
+| | 3-2-1-action | Outils vidéo IA en ligne |
+| --- | --- | --- |
+| Coût par vidéo | **0 $** | à la seconde ou au crédit |
+| Tes images et ta voix | **restent sur ton ordi** | envoyées dans le cloud |
+| Fonctionne hors ligne | **oui** (après l’installation) | non |
+| Compatible avec | Claude, ChatGPT, Kimi (MCP) | leur propre site |
+
+**Ce qu’il faut :** Windows 11, une carte NVIDIA (testé sur une RTX 5060 de 8 Go) et ComfyUI.
+**Option payante facultative :** fal.ai, si tu n’as pas de carte graphique (`VIDEO_BACKEND=fal`).
+**Exception pour l’instant :** `regarder_video` et `questionner_video` passent par Google Gemini et demandent une clé `GEMINI_API_KEY`. Une version locale est prévue.
+
+Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MIT), Whisper (MIT).
 
 ## Outils exposés
 
 | Outil | Fonction |
 | --- | --- |
-| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. |
+| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. Avec `image_fin_path`, la vidéo finit exactement sur l’image de ton choix. |
 | `regarder_video` | Produit un résumé, une chronologie, les mouvements, les changements de scène, les sons et les incertitudes. |
 | `questionner_video` | Répond à une question précise sur une vidéo ou un moment donné. |
+| `lancer_animation` | Démarre une animation locale en arrière-plan et répond tout de suite avec un numéro. |
+| `recuperer_video` | Va chercher la vidéo d’un numéro donné par `lancer_animation` (ou dit qu’elle n’est pas prête). |
+| `faire_parler` | Lit un texte avec une voix locale gratuite (Piper) et, si on donne une vidéo, colle la voix dessus au bon moment. |
+| `lister_voix` | Liste les voix installées dans le dossier `voix/` et leurs locuteurs. |
+| `transcrire` | Écoute un son ou une vidéo avec **Whisper** (local, gratuit) : texte, moment de chaque phrase, fichier `.srt`, et sous-titres incrustés si on veut. |
+| `enregistrer_voix` | Enregistre ta vraie voix au micro (décompte 3, 2, 1… action !), coupe les silences et la transcrit. |
+| `lister_micros` | Donne la liste des micros de l’ordinateur. |
+| `monter_film` | Colle plusieurs scènes bout à bout (même taille, même cadence) et place les répliques au bon moment, avec voix, hauteur, vitesse et volume au choix. |
 | `verifier_configuration` | Indique quels services sont configurés, sans révéler de clé. |
 
 L’outil accepte un **chemin local absolu** ou une **URL HTTPS publique**. Pour une image locale, le fichier est transmis au service de génération. Pour une vidéo, le fichier complet est transmis au modèle multimodal : l’outil ne remplace pas la vidéo par quelques captures.
@@ -25,7 +59,41 @@ Toi (chat) → IA → outil MCP 3-2-1-action → ComfyUI → ta carte graphique 
 2. Prépare `workflows/animation-locale.json` en suivant `workflows/README.md`.
 3. Lance ComfyUI, puis demande une vidéo depuis le chat.
 
+Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 832, testé sur une RTX 5060 de 8 Go) est fourni dans `workflows/animation-locale.json`.
+
+**Formats** : `format` vaut `vertical` (480 × 832, par défaut), `horizontal` (832 × 480, idéal pour deux personnages côte à côte) ou `carre` (640 × 640). Pour un film, garde le même format pour toutes les scènes et donne la même taille à `monter_film`.
+
+**Image de début + image de fin** : donne aussi `image_fin_path` à `animer_image` ou `lancer_animation`, et l’IA invente le mouvement entre les deux images. Pratique quand l’IA « oublie » de finir l’action (le chapeau qui doit vraiment tomber, le personnage qui doit vraiment se retourner). Les deux images doivent avoir le même cadrage. Ça utilise `workflows/animation-debut-fin.json` (voir `workflows/README.md`, section « Début + fin »).
+
+**Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
+
+**Brancher dans l’application Claude (Windows)** : `node scripts/brancher-claude.cjs`, puis redémarrer Claude. `node scripts/verifier-claude.cjs` aide au diagnostic.
+
 Pour utiliser fal.ai à la place (payant), mets `VIDEO_BACKEND=fal` et `FAL_KEY` dans `.env`.
+
+## Voix et montage (gratuit, sur ton ordinateur)
+
+`faire_parler`, `lister_voix` et `monter_film` n’utilisent aucun service payant : les voix sont faites par **Piper** et le montage par **FFmpeg**, tous deux sur ta machine.
+
+1. Installe Piper : `python -m pip install piper-tts`
+2. Installe FFmpeg (Windows) : `winget install Gyan.FFmpeg`, puis rouvre le terminal.
+3. Crée le dossier `voix/` à la racine du projet et mets-y des voix françaises de Piper (fichiers `.onnx` **et** `.onnx.json` du même nom), par exemple `fr_FR-siwis-medium`, `fr_FR-tom-medium`, `fr_FR-gilles-low` ou `fr_FR-upmc-medium`, téléchargées depuis le dépôt Hugging Face `rhasspy/piper-voices`.
+4. Dans un chat, demande `lister_voix` : chaque voix apparaît sous son nom court (`siwis`, `tom`, `gilles`, `upmc`…).
+
+Exemple de demande : « Monte un film avec ces 3 scènes ; le reporter dit “Attention !” avec la voix gilles à 0,3 seconde, puis le hacker répond avec la voix tom, un peu plus grave. » Le film terminé est enregistré dans `Vidéos/3-2-1-action` et revient dans le chat.
+
+Les voix ne sont pas incluses dans le dépôt (`voix/` est ignoré par Git) : chacun télécharge celles qu’il veut.
+
+## Whisper : ta voix et les sous-titres (gratuit, sur ton ordinateur)
+
+1. Installe Whisper : `python -m pip install faster-whisper` (le modèle choisi se télécharge tout seul la première fois).
+2. Demande `lister_micros` pour voir tes micros ; mets le bon dans `MICRO=` du `.env` si ce n’est pas le premier.
+3. Exemples de demandes :
+   - « Enregistre ma voix 8 secondes » → bips 3, 2, 1, tu parles, tu reçois le `.wav` et le texte.
+   - « Mets ma voix sur le lutin, plus aiguë » → `monter_film` avec `audio_path` = ton enregistrement et `hauteur: 1.3`.
+   - « Mets des sous-titres sur ce film » → `transcrire` avec `sous_titres_sur_video: true`.
+
+Whisper essaie la carte graphique et passe au processeur si elle ne marche pas. Réglages dans `.env` : `WHISPER_MODELE` (`small` par défaut, `medium` ou `large-v3` plus précis), `WHISPER_LANGUE`, `WHISPER_APPAREIL`.
 
 ## Installation
 
@@ -45,6 +113,10 @@ Copie ensuite `.env.example` vers `.env` et renseigne les clés dans ton environ
 - `FAL_KEY` : animation image-vers-vidéo avec fal.ai (mode `fal` seulement).
 - `GEMINI_API_KEY` : analyse vidéo et audio avec Google Gemini.
 - `FAL_VIDEO_MODEL` et `GEMINI_VIDEO_MODEL` : modèles remplaçables sans modifier le code.
+- `COMFYUI_DOSSIER_ENTREE` : dossier `input` de ComfyUI, pour effacer l’image envoyée après chaque vidéo (facultatif).
+- `SORTIE_VIDEOS` : dossier où les vidéos et les films sont gardés (par défaut `Vidéos/3-2-1-action`).
+- `PIPER_PYTHON`, `PIPER_VOIX` : Python qui a Piper, et voix par défaut.
+- `FFMPEG` : chemin de FFmpeg si la commande `ffmpeg` n’est pas trouvée.
 
 Ces services externes peuvent entraîner des frais. Sans clé, l’outil le signale et ne fabrique pas de faux résultat.
 
@@ -86,7 +158,7 @@ Le point d’accès local est `http://127.0.0.1:3100/mcp`. Pour un connecteur di
 npm run check
 ```
 
-Les tests ouvrent une vraie connexion MCP stdio, vérifient la liste des outils et appellent le diagnostic. Ils ne lancent aucune génération payante.
+Les tests ouvrent une vraie connexion MCP stdio, vérifient la liste des outils, simulent ComfyUI et testent le montage avec FFmpeg (ce test est sauté si FFmpeg n’est pas installé). Ils ne lancent aucune génération payante.
 
 ## Limites
 

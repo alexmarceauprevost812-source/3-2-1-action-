@@ -22,11 +22,26 @@ export const config = {
     root,
     process.env.COMFYUI_WORKFLOW?.trim() || "workflows/animation-locale.json",
   ),
+  comfyWorkflowDebutFin: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW_DEBUT_FIN?.trim() || "workflows/animation-debut-fin.json",
+  ),
   comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
   comfyPollMs: Number.parseInt(process.env.COMFYUI_POLL_MS || "2000", 10),
   localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
   outputDir:
     process.env.SORTIE_VIDEOS?.trim() || path.join(os.homedir(), "Videos", "3-2-1-action"),
+  comfyInputDir: process.env.COMFYUI_DOSSIER_ENTREE?.trim() || "",
+  piperPython: process.env.PIPER_PYTHON?.trim() || "python",
+  piperVoix: path.resolve(root, process.env.PIPER_VOIX?.trim() || "voix/fr_FR-siwis-medium.onnx"),
+  ffmpeg: process.env.FFMPEG?.trim() || "ffmpeg",
+  whisperPython: process.env.WHISPER_PYTHON?.trim() || process.env.PIPER_PYTHON?.trim() || "python",
+  whisperModele: process.env.WHISPER_MODELE?.trim() || "small",
+  whisperLangue: process.env.WHISPER_LANGUE?.trim() || "fr",
+  whisperAppareil: (["cuda", "cpu"].includes(process.env.WHISPER_APPAREIL?.trim() ?? "")
+    ? process.env.WHISPER_APPAREIL!.trim()
+    : "auto") as "auto" | "cuda" | "cpu",
+  micro: process.env.MICRO?.trim() || "",
   inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,
@@ -39,6 +54,7 @@ export function configurationStatus() {
       actif: config.videoBackend === "local",
       comfyui: config.comfyUrl,
       workflow: config.comfyWorkflow,
+      workflow_debut_fin: config.comfyWorkflowDebutFin,
       dossier_videos: config.outputDir,
     },
     animation: {
@@ -52,6 +68,14 @@ export function configurationStatus() {
       fournisseur: "Google Gemini",
       modele: config.geminiModel,
       variable_manquante: config.geminiKey ? null : "GEMINI_API_KEY",
+    },
+    whisper: {
+      moteur: "faster-whisper (local, gratuit)",
+      modele: config.whisperModele,
+      langue: config.whisperLangue,
+      appareil: config.whisperAppareil,
+      micro: config.micro || "automatique (premier micro trouvé)",
+      installation: "python -m pip install faster-whisper",
     },
     limite_media_mio: Math.floor(config.maxMediaBytes / 1024 / 1024),
   };

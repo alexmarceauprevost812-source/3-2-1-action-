@@ -55,6 +55,11 @@ beforeAll(async () => {
     "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__" } },
   };
   await writeFile(path.join(tmp, "wf.json"), JSON.stringify(workflow));
+  const workflowFin = {
+    ...workflow,
+    "4": { class_type: "LoadImage", inputs: { image: "__IMAGE_FIN__" } },
+  };
+  await writeFile(path.join(tmp, "wf-fin.json"), JSON.stringify(workflowFin));
   // PNG 1x1 valide
   await writeFile(
     path.join(tmp, "main.png"),
@@ -73,6 +78,7 @@ beforeAll(async () => {
       VIDEO_BACKEND: "local",
       COMFYUI_URL: `http://127.0.0.1:${port}`,
       COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
+      COMFYUI_WORKFLOW_DEBUT_FIN: path.join(tmp, "wf-fin.json"),
       COMFYUI_POLL_MS: "50",
       SORTIE_VIDEOS: path.join(tmp, "videos"),
     },
@@ -150,6 +156,25 @@ describe("moteur local (ComfyUI)", () => {
     });
     expect(response.isError).toBeFalsy();
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
+  }, 20_000);
+
+  it("utilise le workflow « début + fin » quand on donne une image de fin", async () => {
+    const avant = uploads;
+    const response = await client.callTool({
+      name: "animer_image",
+      arguments: {
+        image_path: path.join(tmp, "main.png"),
+        image_fin_path: path.join(tmp, "main.png"),
+        prompt: "le chapeau tombe par terre",
+        duree: 3,
+      },
+    });
+    expect(response.isError).toBeFalsy();
+    const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
+    expect(info.mode).toBe("image de début + image de fin");
+    expect(uploads - avant).toBe(2);
+    expect(lastPrompt?.["1"].inputs.image).toBe("main.png");
+    expect(lastPrompt?.["4"].inputs.image).toBe("main.png");
   }, 20_000);
 
   it("explique clairement quand ComfyUI n’est pas lancé", async () => {

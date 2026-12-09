@@ -1,4 +1,4 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "./config.js";
@@ -16,6 +16,9 @@ import { loadMedia, type MediaInput } from "./media.js";
  *   __FRAMES__   nombre d'images (nombre)
  *   __FPS__      images par seconde (nombre)
  *   __SEED__     graine aléatoire (nombre)
+ *   __LARGEUR__  largeur de la vidéo (nombre, facultatif)
+ *   __HAUTEUR__  hauteur de la vidéo (nombre, facultatif)
+ *   __IMAGE_FIN__ nom de l'image de fin (workflow « début + fin » seulement)
  */
 
 export type LocalAnimationInput = MediaInput & {
@@ -23,7 +26,24 @@ export type LocalAnimationInput = MediaInput & {
   duree: number;
   negative_prompt?: string;
   output_path?: string;
+  /** vertical 480×832 (défaut), horizontal 832×480 ou carre 640×640. */
+  format?: FormatVideo;
+  /** Image de fin facultative : la vidéo part de l’image de début et finit exactement sur celle-ci. */
+  fin?: MediaInput;
 };
+
+export type FormatVideo = "vertical" | "horizontal" | "carre";
+
+/** Tailles testées avec Wan 2.2 5B sur une carte de 8 Go (multiples de 32). */
+export const TAILLES: Record<FormatVideo, { largeur: number; hauteur: number }> = {
+  vertical: { largeur: 480, hauteur: 832 },
+  horizontal: { largeur: 832, hauteur: 480 },
+  carre: { largeur: 640, hauteur: 640 },
+};
+
+/** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
+const DEFAULT_NEGATIVE =
+  "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走";
 
 const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".gif", ".webp"];
 const MIME: Record<string, string> = {
@@ -34,8 +54,12 @@ const MIME: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function wait(ms: number, unref = false) {
+  return new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    // Une attente de nettoyage en arrière-plan ne doit pas garder le programme ouvert.
+    if (unref) t.unref();
+  });
 }
 
 function baseUrl(): string {
@@ -87,18 +111,21 @@ export function fillWorkflow(node: unknown, values: Record<string, string | numb
   return node;
 }
 
-async function loadWorkflow(): Promise<Record<string, unknown>> {
+async function loadWorkflow(debutFin = false): Promise<Record<string, unknown>> {
+  const fichier = debutFin ? config.comfyWorkflowDebutFin : config.comfyWorkflow;
   let text: string;
   try {
-    text = await readFile(config.comfyWorkflow, "utf8");
+    text = await readFile(fichier, "utf8");
   } catch {
     throw new ToolError(
-      `Workflow ComfyUI introuvable : ${config.comfyWorkflow}. Exporte ton workflow avec « Export (API) » et place-le à cet endroit (voir workflows/README.md).`,
+      `Workflow ComfyUI introuvable : ${fichier}. Exporte ton workflow avec « Export (API) » et place-le à cet endroit (voir workflows/README.md).`,
     );
   }
-  if (!text.includes("__IMAGE__") || !text.includes("__PROMPT__")) {
+  const marqueurs = debutFin ? ["__IMAGE__", "__IMAGE_FIN__", "__PROMPT__"] : ["__IMAGE__", "__PROMPT__"];
+  const manquants = marqueurs.filter((m) => !text.includes(m));
+  if (manquants.length > 0) {
     throw new ToolError(
-      "Le workflow doit contenir les marqueurs __IMAGE__ et __PROMPT__ (voir workflows/README.md).",
+      `Le workflow ${path.basename(fichier)} doit contenir les marqueurs ${manquants.join(", ")} (voir workflows/README.md).`,
     );
   }
   try {
@@ -148,6 +175,10 @@ export function findVideo(outputs: Record<string, Record<string, unknown>>): Out
   return null;
 }
 
+class TimeoutError extends ToolError {}
+/** Échec confirmé par ComfyUI lui-même (pas une simple coupure de connexion). */
+class JobFailedError extends ToolError {}
+
 async function waitForResult(promptId: string): Promise<OutputFile> {
   const deadline = Date.now() + config.comfyTimeoutMs;
   while (Date.now() < deadline) {
@@ -159,40 +190,65 @@ async function waitForResult(promptId: string): Promise<OutputFile> {
       >;
       const entry = history[promptId];
       if (entry?.status?.status_str === "error") {
-        throw new ToolError(
+        throw new JobFailedError(
           "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la résolution ou la durée).",
         );
       }
       if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
         const video = findVideo(entry.outputs);
         if (video) return video;
-        throw new ToolError(
+        throw new JobFailedError(
           "La génération est terminée, mais le workflow n’a produit aucune vidéo. Ajoute un nœud qui enregistre la vidéo (MP4) à la fin du workflow.",
         );
       }
     }
     await wait(config.comfyPollMs);
   }
-  throw new ToolError(
+  throw new TimeoutError(
     `La vidéo n’était pas prête après ${Math.round(config.comfyTimeoutMs / 60000)} minutes. Augmente COMFYUI_TIMEOUT_MIN ou réduis la durée.`,
   );
 }
 
-export async function animateImageLocal(input: LocalAnimationInput) {
-  const workflow = await loadWorkflow();
+type LocalJob = {
+  promptId: string;
+  /** Images téléversées dans ComfyUI (début, et fin s’il y en a une). */
+  uploaded: string[];
+  input: LocalAnimationInput;
+  frames: number;
+  fps: number;
+  seed: number;
+  started: number;
+};
+
+/** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
+const jobs = new Map<string, LocalJob>();
+
+async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
+  const debutFin = Boolean(input.fin?.chemin || input.fin?.url);
+  const workflow = await loadWorkflow(debutFin);
   const image = await uploadImage(input);
+  let imageFin: string | undefined;
+  try {
+    if (debutFin) imageFin = await uploadImage(input.fin!);
+  } catch (error) {
+    await removeUpload(image);
+    throw error;
+  }
+  const uploaded = imageFin ? [image, imageFin] : [image];
   const fps = config.localFps;
   const frames = frameCount(input.duree, fps);
   const seed = Math.floor(Math.random() * 2 ** 31);
   const prompt = fillWorkflow(workflow, {
     __IMAGE__: image,
+    ...(imageFin ? { __IMAGE_FIN__: imageFin } : {}),
     __PROMPT__: input.prompt,
     __NEGATIVE__:
-      input.negative_prompt ||
-      "flou, déformation, basse qualité, saccades, image figée, doigts en trop",
+      input.negative_prompt || DEFAULT_NEGATIVE,
     __FRAMES__: frames,
     __FPS__: fps,
     __SEED__: seed,
+    __LARGEUR__: TAILLES[input.format ?? "vertical"].largeur,
+    __HAUTEUR__: TAILLES[input.format ?? "vertical"].hauteur,
   });
 
   const started = Date.now();
@@ -203,14 +259,45 @@ export async function animateImageLocal(input: LocalAnimationInput) {
   });
   if (!queued.ok) {
     const detail = await queued.text().catch(() => "");
+    for (const u of uploaded) await removeUpload(u);
+    const noeudManquant = debutFin && detail.includes("Wan22FirstLastFrameToVideoLatent");
     throw new ToolError(
-      `ComfyUI a refusé le workflow (HTTP ${queued.status}). Un nœud ou un modèle manque peut-être. ${detail.slice(0, 400)}`,
+      noeudManquant
+        ? "ComfyUI ne connaît pas le nœud Wan22FirstLastFrameToVideoLatent. Installe-le (voir workflows/README.md, section « Début + fin »), puis redémarre ComfyUI."
+        : `ComfyUI a refusé le workflow (HTTP ${queued.status}). Un nœud ou un modèle manque peut-être. ${detail.slice(0, 400)}`,
     );
   }
   const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
-  if (!promptId) throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  if (!promptId) {
+    for (const u of uploaded) await removeUpload(u);
+    throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  }
+  return { promptId, uploaded, input, frames, fps, seed, started };
+}
 
-  const file = await waitForResult(promptId);
+/** Regarde une seule fois où en est une tâche : null si elle calcule encore. */
+async function checkOnce(promptId: string): Promise<OutputFile | null> {
+  const response = await comfy(`/history/${encodeURIComponent(promptId)}`);
+  if (!response.ok) return null;
+  const history = (await response.json()) as Record<
+    string,
+    { status?: { status_str?: string }; outputs?: Record<string, Record<string, unknown>> }
+  >;
+  const entry = history[promptId];
+  if (entry?.status?.status_str === "error") {
+    throw new JobFailedError(
+      "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la durée).",
+    );
+  }
+  if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
+    const video = findVideo(entry.outputs);
+    if (video) return video;
+    throw new JobFailedError("La génération est terminée, mais le workflow n’a produit aucune vidéo.");
+  }
+  return null;
+}
+
+async function finishLocal(job: LocalJob, file: OutputFile) {
   const params = new URLSearchParams({
     filename: file.filename,
     subfolder: file.subfolder ?? "",
@@ -222,11 +309,11 @@ export async function animateImageLocal(input: LocalAnimationInput) {
 
   const ext = path.extname(file.filename).toLowerCase();
   let savedPath: string;
-  if (input.output_path) {
-    if (!path.isAbsolute(input.output_path)) {
+  if (job.input.output_path) {
+    if (!path.isAbsolute(job.input.output_path)) {
       throw new ToolError("output_path doit être un chemin absolu.");
     }
-    savedPath = input.output_path;
+    savedPath = job.input.output_path;
   } else {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
     savedPath = path.join(config.outputDir, `action-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
@@ -248,13 +335,128 @@ export async function animateImageLocal(input: LocalAnimationInput) {
     info: {
       statut: "termine",
       moteur: "local (ComfyUI)",
+      mode: job.uploaded.length > 1 ? "image de début + image de fin" : "image de début",
       fichier_local: savedPath,
-      duree_demandee_secondes: input.duree,
-      images: frames,
-      images_par_seconde: fps,
-      graine: seed,
-      temps_generation_secondes: Math.round((Date.now() - started) / 1000),
+      duree_demandee_secondes: job.input.duree,
+      images: job.frames,
+      images_par_seconde: job.fps,
+      graine: job.seed,
+      temps_generation_secondes: Math.round((Date.now() - job.started) / 1000),
       cout: "0 $ — calculé par ta propre carte graphique",
+    },
+  };
+}
+
+/** Efface l’image téléversée dans ComfyUI, si son dossier d’entrée est connu. */
+async function cleanupUpload(job: LocalJob) {
+  for (const u of job.uploaded) await removeUpload(u);
+}
+
+async function removeUpload(uploaded: string) {
+  if (!config.comfyInputDir) return;
+  const target = path.resolve(config.comfyInputDir, uploaded);
+  if (!target.startsWith(path.resolve(config.comfyInputDir) + path.sep)) return;
+  await unlink(target).catch(() => undefined);
+}
+
+/**
+ * Efface l’image téléversée dès que ComfyUI a fini (ou au bout du délai max),
+ * même si personne ne vient chercher la vidéo.
+ */
+async function cleanupWhenDone(job: LocalJob) {
+  if (!config.comfyInputDir) return;
+  const deadline = job.started + config.comfyTimeoutMs;
+  // Après le délai normal, on continue de vérifier lentement (1 fois par minute) pendant 24 h,
+  // pour effacer l'image quand ComfyUI finit enfin, même si personne ne récupère la vidéo.
+  const finCleanup = deadline + 24 * 3600_000;
+  while (Date.now() < finCleanup) {
+    try {
+      if (await checkOnce(job.promptId)) break;
+    } catch (error) {
+      if (error instanceof JobFailedError) break; // échec confirmé : on peut effacer
+      // simple coupure de connexion : on réessaie plus tard
+    }
+    await wait(Date.now() < deadline ? Math.max(config.comfyPollMs, 5000) : 60_000, true);
+  }
+  // Toujours pas de fin confirmée après 24 h de plus : on garde l'image par prudence.
+  if (Date.now() >= finCleanup) return;
+  await cleanupUpload(job);
+}
+
+/** Mode direct : lance et attend la fin (pratique pour les clips courts). */
+export async function animateImageLocal(input: LocalAnimationInput) {
+  const job = await submitLocal(input);
+  let file: OutputFile;
+  try {
+    file = await waitForResult(job.promptId);
+  } catch (error) {
+    // Délai dépassé : ComfyUI peut encore avoir besoin de l'image, on la garde.
+    // On efface seulement si ComfyUI a confirmé l'échec (pas sur un délai ou une coupure).
+    if (error instanceof JobFailedError) await cleanupUpload(job);
+    // Sinon (délai ou coupure), on surveille en arrière-plan et on efface l'image dès que ComfyUI a fini.
+    else void cleanupWhenDone(job);
+    throw error;
+  }
+  await cleanupUpload(job);
+  return finishLocal(job, file);
+}
+
+/** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */
+export async function startAnimationLocal(input: LocalAnimationInput) {
+  const job = await submitLocal(input);
+  // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
+  const numero = randomUUID().replace(/-/g, "").slice(0, 12);
+  jobs.set(numero, job);
+  void cleanupWhenDone(job);
+  // Une tâche jamais récupérée est oubliée après le délai max + 24 h, pour ne pas garder de mémoire inutile.
+  setTimeout(() => jobs.delete(numero), config.comfyTimeoutMs + 24 * 3600_000).unref();
+  const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
+    | { queue_pending?: unknown[]; queue_running?: unknown[] }
+    | null;
+  return {
+    statut: "en_cours",
+    numero,
+    message: `C’est parti ! Vidéo numéro ${numero} lancée. Demande-la avec recuperer_video quand tu veux.`,
+    file_attente: queue ? (queue.queue_running?.length ?? 0) + (queue.queue_pending?.length ?? 0) : undefined,
+    temps_estime_secondes: Math.round(job.frames * 1.6),
+  };
+}
+
+/** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
+export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) {
+  const job = jobs.get(numero);
+  if (!job) throw new ToolError(`Aucune vidéo numéro ${numero} dans cette session.`);
+  const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, 100)) * 1000;
+  for (;;) {
+    let file: OutputFile | null;
+    try {
+      file = await checkOnce(job.promptId);
+    } catch (error) {
+      if (error instanceof JobFailedError) {
+        jobs.delete(numero);
+        await cleanupUpload(job);
+      }
+      // Coupure passagère : le numéro reste valide, on pourra redemander.
+      throw error;
+    }
+    if (file) {
+      // On garde le numéro tant que la vidéo n’est pas bien enregistrée :
+      // si le téléchargement échoue, on peut réessayer.
+      await cleanupUpload(job);
+      const video = await finishLocal(job, file);
+      jobs.delete(numero);
+      return { pret: true as const, video };
+    }
+    if (Date.now() >= deadline) break;
+    await wait(config.comfyPollMs);
+  }
+  return {
+    pret: false as const,
+    info: {
+      statut: "en_cours",
+      numero,
+      ecoule_secondes: Math.round((Date.now() - job.started) / 1000),
+      message: "Pas encore prête : redemande dans une minute.",
     },
   };
 }

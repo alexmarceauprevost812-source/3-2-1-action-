@@ -27,6 +27,13 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 - Présente la chronologie et les incertitudes retournées. Ne transforme pas une hypothèse du modèle en fait observé.
 - L’outil envoie la vidéo au modèle multimodal ; il ne prétend pas créer une expérience humaine de cinéma.
 
+## Voix réelle et transcription (Whisper)
+
+- `enregistrer_voix` démarre l’enregistrement dès l’appel : dis d’abord à l’utilisateur de se préparer (bips 3, 2, 1 puis il parle). Choisis `secondes` un peu plus long que la réplique ; les silences sont coupés.
+- Vérifie la transcription renvoyée avec ce que l’utilisateur voulait dire avant de monter le film.
+- Pour sa vraie voix sur un personnage, utilise `monter_film` avec `repliques[].audio_path` et `hauteur` (1.3 lutin, 0.85 plus grave).
+- `transcrire` donne le début et la fin de chaque phrase : sers-t’en pour placer les répliques et la musique, ou pour incruster des sous-titres.
+
 ## Limites et sécurité
 
 - Le mode local (par défaut) est gratuit ; le mode fal.ai et l’analyse Gemini passent par des services externes et peuvent entraîner des frais.

@@ -24,3 +24,15 @@ Vérifie ensuite avec l’outil `verifier_configuration`, puis demande une vidé
 ## Carte graphique de 8 Go
 
 Garde une résolution modeste (environ 512 à 768 px de large) et 5 secondes. Si ComfyUI manque de mémoire, baisse d’abord la résolution, puis la durée.
+
+## Début + fin (`animation-debut-fin.json`)
+
+Ce workflow est le même que `animation-locale.json` (Wan 2.2 5B), mais il reçoit **deux images** : celle du début et celle de la fin. Il utilise le nœud communautaire **Wan22FirstLastFrameToVideoLatent** (stduhpf, licence GPL-3.0), à installer une seule fois :
+
+1. Dans ComfyUI, ouvre **Manager → Custom Nodes Manager**, cherche `Wan22FirstLastFrameToVideoLatent` et installe-le.
+   Sinon, dans le dossier `custom_nodes` de ComfyUI :
+   `git clone https://github.com/stduhpf/ComfyUI--Wan22FirstLastFrameToVideoLatent.git`
+2. Redémarre ComfyUI.
+3. C’est tout : aucun nouveau modèle à télécharger, il réutilise `wan2.2_ti2v_5B_fp16.safetensors`, `wan2.2_vae.safetensors` et `umt5_xxl_fp8_e4m3fn_scaled.safetensors`.
+
+Marqueur en plus : `__IMAGE_FIN__` (champ `image` du deuxième nœud **Load Image**). Pour utiliser un autre fichier, mets `COMFYUI_WORKFLOW_DEBUT_FIN` dans `.env`.

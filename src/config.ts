@@ -28,6 +28,9 @@ export const config = {
   outputDir:
     process.env.SORTIE_VIDEOS?.trim() || path.join(os.homedir(), "Videos", "3-2-1-action"),
   comfyInputDir: process.env.COMFYUI_DOSSIER_ENTREE?.trim() || "",
+  piperPython: process.env.PIPER_PYTHON?.trim() || "python",
+  piperVoix: path.resolve(root, process.env.PIPER_VOIX?.trim() || "voix/fr_FR-siwis-medium.onnx"),
+  ffmpeg: process.env.FFMPEG?.trim() || "ffmpeg",
   inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,

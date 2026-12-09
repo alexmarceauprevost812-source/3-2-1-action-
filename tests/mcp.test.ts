@@ -24,10 +24,11 @@ afterAll(async () => {
 });
 
 describe("serveur MCP réel", () => {
-  it("expose les six outils attendus", async () => {
+  it("expose les sept outils attendus", async () => {
     const response = await client.listTools();
     expect(response.tools.map((tool) => tool.name).sort()).toEqual([
       "animer_image",
+      "faire_parler",
       "lancer_animation",
       "questionner_video",
       "recuperer_video",

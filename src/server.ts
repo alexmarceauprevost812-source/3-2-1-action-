@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
 import { animateImageLocal, fetchAnimationLocal, startAnimationLocal } from "./local.js";
 import { publicError } from "./errors.js";
+import { faireParler } from "./voix.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -65,7 +66,7 @@ function videoContent(video: LocalVideo) {
     uri,
     name: video.savedPath.split(/[\\/]/).pop(),
     mimeType: video.mimeType,
-    description: "Vidéo générée localement par 3-2-1-action",
+    description: "Fichier généré localement par 3-2-1-action",
   });
   return { content } as { content: never[] };
 }
@@ -197,6 +198,29 @@ export function createMcpServer(): McpServer {
         const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 60));
         if (out.pret) return videoContent(out.video);
         return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "faire_parler",
+    {
+      title: "Faire parler (voix locale)",
+      description:
+        "Lit une phrase à voix haute avec une voix française locale et gratuite (Piper). Si video_path est donné, colle la voix sur la vidéo à partir de debut_secondes et renvoie la vidéo avec le son ; sinon, renvoie un fichier audio WAV.",
+      inputSchema: {
+        texte: z.string().min(1).max(1000).describe("La phrase à dire."),
+        video_path: z.string().optional().describe("Chemin absolu d’une vidéo .mp4 sur laquelle coller la voix."),
+        debut_secondes: z.number().min(0).max(60).default(0).describe("Moment où la voix commence dans la vidéo."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du fichier à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        const out = await faireParler(args as never);
+        return videoContent(out as never);
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }

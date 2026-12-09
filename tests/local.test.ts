@@ -79,6 +79,7 @@ beforeAll(async () => {
       COMFYUI_POLL_MS: "50",
       SORTIE_VIDEOS: path.join(tmp, "videos"),
       COMFYUI_DOSSIER_ENTREE: path.join(tmp, "entree"),
+      PIPER_VOIX: path.join(tmp, "voix-absente.onnx"),
     },
     stderr: "pipe",
   });
@@ -181,6 +182,12 @@ describe("moteur local (ComfyUI)", () => {
 
     const unknown = await client.callTool({ name: "recuperer_video", arguments: { numero: "999" } });
     expect(unknown.isError).toBe(true);
+  }, 20_000);
+
+  it("faire_parler explique quoi installer quand la voix manque", async () => {
+    const response = await client.callTool({ name: "faire_parler", arguments: { texte: "Attention!" } });
+    expect(response.isError).toBe(true);
+    expect((response.content as Array<{ text: string }>)[0].text).toContain("download_voices");
   }, 20_000);
 
   it("explique clairement quand ComfyUI n’est pas lancé", async () => {

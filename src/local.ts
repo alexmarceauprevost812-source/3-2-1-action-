@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "./config.js";
 import { ToolError } from "./errors.js";
+import os from "node:os";
 import { loadMedia, type MediaInput } from "./media.js";
+import { genererWav } from "./voix.js";
 
 /**
  * Moteur local : 3-2-1-action parle à ComfyUI, qui fait tourner le modèle vidéo
@@ -111,8 +113,11 @@ export function fillWorkflow(node: unknown, values: Record<string, string | numb
   return node;
 }
 
-async function loadWorkflow(debutFin = false): Promise<Record<string, unknown>> {
-  const fichier = debutFin ? config.comfyWorkflowDebutFin : config.comfyWorkflow;
+async function loadWorkflow(
+  debutFin = false,
+  autre?: { fichier: string; marqueurs: string[] },
+): Promise<Record<string, unknown>> {
+  const fichier = autre?.fichier ?? (debutFin ? config.comfyWorkflowDebutFin : config.comfyWorkflow);
   let text: string;
   try {
     text = await readFile(fichier, "utf8");
@@ -121,7 +126,8 @@ async function loadWorkflow(debutFin = false): Promise<Record<string, unknown>> 
       `Workflow ComfyUI introuvable : ${fichier}. Exporte ton workflow avec « Export (API) » et place-le à cet endroit (voir workflows/README.md).`,
     );
   }
-  const marqueurs = debutFin ? ["__IMAGE__", "__IMAGE_FIN__", "__PROMPT__"] : ["__IMAGE__", "__PROMPT__"];
+  const marqueurs =
+    autre?.marqueurs ?? (debutFin ? ["__IMAGE__", "__IMAGE_FIN__", "__PROMPT__"] : ["__IMAGE__", "__PROMPT__"]);
   const manquants = marqueurs.filter((m) => !text.includes(m));
   if (manquants.length > 0) {
     throw new ToolError(
@@ -151,6 +157,29 @@ async function uploadImage(input: MediaInput): Promise<string> {
   }
   const body = (await response.json()) as { name?: string; subfolder?: string };
   if (!body.name) throw new ToolError("ComfyUI n’a pas renvoyé le nom de l’image.");
+  return body.subfolder ? `${body.subfolder}/${body.name}` : body.name;
+}
+
+/** Téléverse un fichier audio (WAV, MP3…) dans le dossier d’entrée de ComfyUI. */
+async function uploadAudio(chemin: string): Promise<string> {
+  if (!path.isAbsolute(chemin)) throw new ToolError("audio_path doit être un chemin absolu.");
+  let data: Buffer;
+  try {
+    data = await readFile(chemin);
+  } catch {
+    throw new ToolError(`Fichier audio introuvable : ${chemin}`);
+  }
+  const ext = path.extname(chemin).toLowerCase() || ".wav";
+  if (![".wav", ".mp3", ".flac", ".ogg", ".m4a"].includes(ext)) {
+    throw new ToolError("Format audio non pris en charge (WAV, MP3, FLAC, OGG ou M4A).");
+  }
+  const form = new FormData();
+  form.append("image", new Blob([new Uint8Array(data)]), `3-2-1-voix-${randomUUID()}${ext}`);
+  form.append("overwrite", "true");
+  const response = await comfy("/upload/image", { method: "POST", body: form });
+  if (!response.ok) throw new ToolError(`ComfyUI a refusé le fichier audio (HTTP ${response.status}).`);
+  const body = (await response.json()) as { name?: string; subfolder?: string };
+  if (!body.name) throw new ToolError("ComfyUI n’a pas renvoyé le nom du fichier audio.");
   return body.subfolder ? `${body.subfolder}/${body.name}` : body.name;
 }
 
@@ -218,6 +247,8 @@ type LocalJob = {
   fps: number;
   seed: number;
   started: number;
+  /** « personnage qui parle » pour talkinghead ; absent pour une animation. */
+  mode?: string;
 };
 
 /** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
@@ -328,6 +359,14 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
     throw error;
   }
 
+  const details = job.mode
+    ? { mode: job.mode, images_par_seconde: job.fps }
+    : {
+        mode: job.uploaded.length > 1 ? "image de début + image de fin" : "image de début",
+        duree_demandee_secondes: job.input.duree,
+        images: job.frames,
+        images_par_seconde: job.fps,
+      };
   return {
     data,
     mimeType: MIME[ext] ?? "video/mp4",
@@ -335,11 +374,8 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
     info: {
       statut: "termine",
       moteur: "local (ComfyUI)",
-      mode: job.uploaded.length > 1 ? "image de début + image de fin" : "image de début",
       fichier_local: savedPath,
-      duree_demandee_secondes: job.input.duree,
-      images: job.frames,
-      images_par_seconde: job.fps,
+      ...details,
       graine: job.seed,
       temps_generation_secondes: Math.round((Date.now() - job.started) / 1000),
       cout: "0 $ — calculé par ta propre carte graphique",
@@ -401,9 +437,101 @@ export async function animateImageLocal(input: LocalAnimationInput) {
   return finishLocal(job, file);
 }
 
+export type ParoleInput = MediaInput & {
+  /** Son déjà prêt (ta vraie voix, une voix clonée…). */
+  audio_path?: string;
+  /** Ou un texte, lu d’abord par une voix Piper. */
+  texte?: string;
+  voix?: string;
+  locuteur?: number;
+  emotion?: string;
+  mouvement_tete?: number;
+  output_path?: string;
+};
+
+const EMOTIONS = ["default", "neutral", "happy", "sad", "angry", "surprise", "fear", "disgust", "contempt"];
+
+/** Personnage qui parle : talkinghead anime la tête et la bouche d’une image au rythme d’une voix. */
+async function submitParole(input: ParoleInput): Promise<LocalJob> {
+  if (Boolean(input.audio_path) === Boolean(input.texte)) {
+    throw new ToolError("Donne soit audio_path (un son prêt), soit texte (lu par une voix Piper), pas les deux.");
+  }
+  const emotion = input.emotion ?? "default";
+  if (!EMOTIONS.includes(emotion)) throw new ToolError(`Émotion inconnue. Choix : ${EMOTIONS.join(", ")}.`);
+  const workflow = await loadWorkflow(false, {
+    fichier: config.comfyWorkflowParole,
+    marqueurs: ["__IMAGE__", "__AUDIO__"],
+  });
+
+  let audioPath = input.audio_path;
+  let tmpWav: string | undefined;
+  if (input.texte) {
+    tmpWav = path.join(os.tmpdir(), `3-2-1-parole-${randomUUID()}.wav`);
+    await genererWav(input.texte, tmpWav, input.voix, input.locuteur);
+    audioPath = tmpWav;
+  }
+  const image = await uploadImage(input);
+  let audio: string;
+  try {
+    audio = await uploadAudio(audioPath!);
+  } catch (error) {
+    await removeUpload(image);
+    throw error;
+  } finally {
+    if (tmpWav) await unlink(tmpWav).catch(() => undefined);
+  }
+  const uploaded = [image, audio];
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  const prompt = fillWorkflow(workflow, {
+    __IMAGE__: image,
+    __AUDIO__: audio,
+    __EMOTION__: emotion,
+    __MOUVEMENT__: input.mouvement_tete ?? 1,
+    __SEED__: seed,
+  });
+  const started = Date.now();
+  const queued = await comfy("/prompt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, client_id: "3-2-1-action" }),
+  });
+  if (!queued.ok) {
+    const detail = await queued.text().catch(() => "");
+    for (const u of uploaded) await removeUpload(u);
+    throw new ToolError(
+      detail.includes("Talkinghead")
+        ? "ComfyUI ne connaît pas les nœuds talkinghead. Installe-les (voir workflows/README.md, section « Personnage qui parle »), puis redémarre ComfyUI."
+        : `ComfyUI a refusé le workflow (HTTP ${queued.status}). ${detail.slice(0, 400)}`,
+    );
+  }
+  const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
+  if (!promptId) {
+    for (const u of uploaded) await removeUpload(u);
+    throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  }
+  return {
+    promptId,
+    uploaded,
+    input: { chemin: input.chemin, url: input.url, prompt: input.texte ?? "voix", duree: 0, output_path: input.output_path },
+    frames: 0,
+    fps: 25,
+    seed,
+    started,
+    mode: "personnage qui parle",
+  };
+}
+
+/** Lance un personnage qui parle en arrière-plan ; la vidéo se récupère avec recuperer_video. */
+export async function startParoleLocal(input: ParoleInput) {
+  return registerJob(await submitParole(input), 60);
+}
+
 /** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */
 export async function startAnimationLocal(input: LocalAnimationInput) {
-  const job = await submitLocal(input);
+  return registerJob(await submitLocal(input));
+}
+
+async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
   jobs.set(numero, job);
@@ -418,7 +546,7 @@ export async function startAnimationLocal(input: LocalAnimationInput) {
     numero,
     message: `C’est parti ! Vidéo numéro ${numero} lancée. Demande-la avec recuperer_video quand tu veux.`,
     file_attente: queue ? (queue.queue_running?.length ?? 0) + (queue.queue_pending?.length ?? 0) : undefined,
-    temps_estime_secondes: Math.round(job.frames * 1.6),
+    temps_estime_secondes: estimationSecondes ?? Math.round(job.frames * 1.6),
   };
 }
 

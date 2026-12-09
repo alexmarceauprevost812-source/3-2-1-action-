@@ -26,6 +26,10 @@ export const config = {
     root,
     process.env.COMFYUI_WORKFLOW_DEBUT_FIN?.trim() || "workflows/animation-debut-fin.json",
   ),
+  comfyWorkflowParole: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW_PAROLE?.trim() || "workflows/parler-talkinghead.json",
+  ),
   comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
   comfyPollMs: Number.parseInt(process.env.COMFYUI_POLL_MS || "2000", 10),
   localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
@@ -55,6 +59,7 @@ export function configurationStatus() {
       comfyui: config.comfyUrl,
       workflow: config.comfyWorkflow,
       workflow_debut_fin: config.comfyWorkflowDebutFin,
+      workflow_parole: config.comfyWorkflowParole,
       dossier_videos: config.outputDir,
     },
     animation: {

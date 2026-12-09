@@ -1,0 +1,68 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "__IMAGE__"
+    },
+    "_meta": {
+      "title": "Image du personnage"
+    }
+  },
+  "2": {
+    "class_type": "TalkingheadLoadAvatar",
+    "inputs": {
+      "image": [
+        "1",
+        0
+      ],
+      "renderer": "auto"
+    },
+    "_meta": {
+      "title": "talkinghead Load Avatar"
+    }
+  },
+  "3": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "__AUDIO__"
+    },
+    "_meta": {
+      "title": "Voix"
+    }
+  },
+  "4": {
+    "class_type": "TalkingheadSpeak",
+    "inputs": {
+      "avatar": [
+        "2",
+        0
+      ],
+      "audio": [
+        "3",
+        0
+      ],
+      "emotion": "__EMOTION__",
+      "head_motion": "__MOUVEMENT__",
+      "gestures": "auto",
+      "seed": "__SEED__"
+    },
+    "_meta": {
+      "title": "talkinghead Speak"
+    }
+  },
+  "5": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "video": [
+        "4",
+        3
+      ],
+      "filename_prefix": "video/3-2-1-parole",
+      "format": "auto",
+      "codec": "auto"
+    },
+    "_meta": {
+      "title": "Enregistrer la vidéo"
+    }
+  }
+}

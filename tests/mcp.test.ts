@@ -30,6 +30,7 @@ describe("serveur MCP réel", () => {
       "animer_image",
       "enregistrer_voix",
       "faire_parler",
+      "faire_parler_personnage",
       "lancer_animation",
       "lister_micros",
       "lister_voix",

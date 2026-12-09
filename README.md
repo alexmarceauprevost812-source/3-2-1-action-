@@ -38,6 +38,7 @@ Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MI
 | `lancer_animation` | Démarre une animation locale en arrière-plan et répond tout de suite avec un numéro. |
 | `recuperer_video` | Va chercher la vidéo d’un numéro donné par `lancer_animation` (ou dit qu’elle n’est pas prête). |
 | `faire_parler` | Lit un texte avec une voix locale gratuite (Piper) et, si on donne une vidéo, colle la voix dessus au bon moment. |
+| `faire_parler_personnage` | Fait parler un personnage : à partir d’**une image** et d’une voix (ta vraie voix ou un texte lu par Piper), l’IA locale anime la tête et **la bouche au rythme des mots** (talkinghead, gratuit). Le visage doit être de face. |
 | `lister_voix` | Liste les voix installées dans le dossier `voix/` et leurs locuteurs. |
 | `transcrire` | Écoute un son ou une vidéo avec **Whisper** (local, gratuit) : texte, moment de chaque phrase, fichier `.srt`, et sous-titres incrustés si on veut. |
 | `enregistrer_voix` | Enregistre ta vraie voix au micro (décompte 3, 2, 1… action !), coupe les silences et la transcrit. |

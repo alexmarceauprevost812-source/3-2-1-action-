@@ -3,7 +3,7 @@ import { z } from "zod";
 import { animateImage, type AnimationInput } from "./animation.js";
 import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
-import { animateImageLocal, fetchAnimationLocal, startAnimationLocal } from "./local.js";
+import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { monterFilm } from "./montage.js";
@@ -255,6 +255,41 @@ export function createMcpServer(): McpServer {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }
     },
+  );
+
+  server.registerTool(
+    "faire_parler_personnage",
+    {
+      title: "Faire parler un personnage (bouche qui bouge)",
+      description:
+        "IA locale (talkinghead dans ComfyUI) : anime la tête et la bouche d’un personnage à partir d’UNE image et d’une voix. Donne audio_path (ta vraie voix, un WAV) OU texte (lu par une voix Piper). L’image doit montrer un visage de face, bouche visible ; ça ne marche pas sur un personnage sans visage. Répond tout de suite avec un numéro : récupère la vidéo avec recuperer_video.",
+      inputSchema: {
+        ...imageSource,
+        audio_path: z.string().optional().describe("Chemin absolu d’un son (WAV, MP3…) : la voix que le personnage dit."),
+        texte: z.string().min(1).max(1000).optional().describe("Ou un texte, lu d’abord par une voix Piper."),
+        voix: z.string().optional().describe("Voix Piper pour texte (ex. siwis, tom). Voir lister_voix."),
+        locuteur: z.number().int().min(0).max(20).optional(),
+        emotion: z
+          .enum(["default", "neutral", "happy", "sad", "angry", "surprise", "fear", "disgust", "contempt"])
+          .default("default")
+          .describe("Expression du visage pendant qu’il parle."),
+        mouvement_tete: z.number().min(0).max(3).default(1).describe("0 = tête immobile, 1 = normal, plus = plus animé."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
+      },
+    },
+    async (args) =>
+      result(() =>
+        startParoleLocal({
+          ...toMedia(args as SourceArgs),
+          audio_path: args.audio_path as string | undefined,
+          texte: args.texte as string | undefined,
+          voix: args.voix as string | undefined,
+          locuteur: args.locuteur as number | undefined,
+          emotion: args.emotion as string | undefined,
+          mouvement_tete: args.mouvement_tete as number | undefined,
+          output_path: args.output_path as string | undefined,
+        }),
+      ),
   );
 
   server.registerTool(

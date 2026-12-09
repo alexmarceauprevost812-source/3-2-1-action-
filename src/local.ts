@@ -357,6 +357,8 @@ export async function animateImageLocal(input: LocalAnimationInput) {
     // Délai dépassé : ComfyUI peut encore avoir besoin de l'image, on la garde.
     // On efface seulement si ComfyUI a confirmé l'échec (pas sur un délai ou une coupure).
     if (error instanceof JobFailedError) await cleanupUpload(job);
+    // Sinon (délai ou coupure), on surveille en arrière-plan et on efface l'image dès que ComfyUI a fini.
+    else void cleanupWhenDone(job);
     throw error;
   }
   await cleanupUpload(job);

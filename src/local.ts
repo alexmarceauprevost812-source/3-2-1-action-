@@ -38,8 +38,12 @@ const MIME: Record<string, string> = {
   ".webp": "image/webp",
 };
 
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function wait(ms: number, unref = false) {
+  return new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    // Une attente de nettoyage en arrière-plan ne doit pas garder le programme ouvert.
+    if (unref) t.unref();
+  });
 }
 
 function baseUrl(): string {
@@ -326,17 +330,20 @@ async function removeUpload(uploaded: string) {
 async function cleanupWhenDone(job: LocalJob) {
   if (!config.comfyInputDir) return;
   const deadline = job.started + config.comfyTimeoutMs;
-  while (Date.now() < deadline) {
+  // Après le délai normal, on continue de vérifier lentement (1 fois par minute) pendant 24 h,
+  // pour effacer l'image quand ComfyUI finit enfin, même si personne ne récupère la vidéo.
+  const finCleanup = deadline + 24 * 3600_000;
+  while (Date.now() < finCleanup) {
     try {
       if (await checkOnce(job.promptId)) break;
     } catch (error) {
       if (error instanceof JobFailedError) break; // échec confirmé : on peut effacer
       // simple coupure de connexion : on réessaie plus tard
     }
-    await wait(Math.max(config.comfyPollMs, 5000));
+    await wait(Date.now() < deadline ? Math.max(config.comfyPollMs, 5000) : 60_000, true);
   }
-  // Délai dépassé sans fin confirmée : on garde l'image, car ComfyUI peut encore en avoir besoin.
-  if (Date.now() >= deadline) return;
+  // Toujours pas de fin confirmée après 24 h de plus : on garde l'image par prudence.
+  if (Date.now() >= finCleanup) return;
   await cleanupUpload(job);
 }
 

@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import express from "express";
-import { mkdtemp, writeFile, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir } from "node:fs/promises";
 import type { Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -22,8 +22,10 @@ let transport: StdioClientTransport;
 beforeAll(async () => {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
-  app.post("/upload/image", (req, res) => {
+  app.post("/upload/image", async (req, res) => {
     uploads += 1;
+    await mkdir(path.join(tmp, "entree"), { recursive: true });
+    await writeFile(path.join(tmp, "entree", "main.png"), "x");
     req.resume();
     req.on("end", () => res.json({ name: "main.png", subfolder: "", type: "input" }));
   });
@@ -76,6 +78,7 @@ beforeAll(async () => {
       COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
       COMFYUI_POLL_MS: "50",
       SORTIE_VIDEOS: path.join(tmp, "videos"),
+      COMFYUI_DOSSIER_ENTREE: path.join(tmp, "entree"),
     },
     stderr: "pipe",
   });
@@ -134,6 +137,9 @@ describe("moteur local (ComfyUI)", () => {
     const saved = await readdir(path.join(tmp, "videos"));
     expect(saved).toHaveLength(1);
     expect((await readFile(path.join(tmp, "videos", saved[0]))).equals(FAKE_MP4)).toBe(true);
+
+    // L’image téléversée dans ComfyUI a été effacée après la génération.
+    expect(await readdir(path.join(tmp, "entree"))).toHaveLength(0);
 
     // Le workflow envoyé à ComfyUI contient les vraies valeurs.
     expect(uploads).toBe(1);

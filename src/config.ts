@@ -27,6 +27,7 @@ export const config = {
   localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
   outputDir:
     process.env.SORTIE_VIDEOS?.trim() || path.join(os.homedir(), "Videos", "3-2-1-action"),
+  comfyInputDir: process.env.COMFYUI_DOSSIER_ENTREE?.trim() || "",
   inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,

@@ -1,4 +1,4 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "./config.js";
@@ -184,6 +184,7 @@ async function waitForResult(promptId: string): Promise<OutputFile> {
 
 type LocalJob = {
   promptId: string;
+  uploaded: string;
   input: LocalAnimationInput;
   frames: number;
   fps: number;
@@ -224,7 +225,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   }
   const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
   if (!promptId) throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
-  return { promptId, input, frames, fps, seed, started };
+  return { promptId, uploaded: image, input, frames, fps, seed, started };
 }
 
 /** Regarde une seule fois où en est une tâche : null si elle calcule encore. */
@@ -298,11 +299,23 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
   };
 }
 
+/** Efface l’image téléversée dans ComfyUI, si son dossier d’entrée est connu. */
+async function cleanupUpload(job: LocalJob) {
+  if (!config.comfyInputDir) return;
+  const target = path.resolve(config.comfyInputDir, job.uploaded);
+  if (!target.startsWith(path.resolve(config.comfyInputDir) + path.sep)) return;
+  await unlink(target).catch(() => undefined);
+}
+
 /** Mode direct : lance et attend la fin (pratique pour les clips courts). */
 export async function animateImageLocal(input: LocalAnimationInput) {
   const job = await submitLocal(input);
-  const file = await waitForResult(job.promptId);
-  return finishLocal(job, file);
+  try {
+    const file = await waitForResult(job.promptId);
+    return await finishLocal(job, file);
+  } finally {
+    await cleanupUpload(job);
+  }
 }
 
 /** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */
@@ -329,10 +342,21 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) 
   if (!job) throw new ToolError(`Aucune vidéo numéro ${numero} dans cette session.`);
   const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, 100)) * 1000;
   for (;;) {
-    const file = await checkOnce(job.promptId);
+    let file: OutputFile | null;
+    try {
+      file = await checkOnce(job.promptId);
+    } catch (error) {
+      jobs.delete(numero);
+      await cleanupUpload(job);
+      throw error;
+    }
     if (file) {
       jobs.delete(numero);
-      return { pret: true as const, video: await finishLocal(job, file) };
+      try {
+        return { pret: true as const, video: await finishLocal(job, file) };
+      } finally {
+        await cleanupUpload(job);
+      }
     }
     if (Date.now() >= deadline) break;
     await wait(config.comfyPollMs);

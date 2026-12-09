@@ -326,10 +326,12 @@ async function cleanupWhenDone(job: LocalJob) {
     try {
       if (await checkOnce(job.promptId)) break;
     } catch {
-      break;
+      break; // échec confirmé par ComfyUI : on peut effacer
     }
     await wait(Math.max(config.comfyPollMs, 5000));
   }
+  // Délai dépassé sans fin confirmée : on garde l'image, car ComfyUI peut encore en avoir besoin.
+  if (Date.now() >= deadline) return;
   await cleanupUpload(job);
 }
 

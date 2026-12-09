@@ -1,0 +1,244 @@
+import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { config } from "./config.js";
+import { ToolError } from "./errors.js";
+import { loadMedia, type MediaInput } from "./media.js";
+
+/**
+ * Moteur local : 3-2-1-action parle à ComfyUI, qui fait tourner le modèle vidéo
+ * sur la carte graphique de l'utilisateur. Aucune clé, aucun frais par vidéo.
+ *
+ * Le workflow est exporté depuis ComfyUI (« Export (API) ») avec des marqueurs :
+ *   __IMAGE__    nom de l'image téléversée
+ *   __PROMPT__   description du mouvement
+ *   __NEGATIVE__ ce qu'il faut éviter
+ *   __FRAMES__   nombre d'images (nombre)
+ *   __FPS__      images par seconde (nombre)
+ *   __SEED__     graine aléatoire (nombre)
+ */
+
+export type LocalAnimationInput = MediaInput & {
+  prompt: string;
+  duree: number;
+  negative_prompt?: string;
+};
+
+const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".gif", ".webp"];
+const MIME: Record<string, string> = {
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function baseUrl(): string {
+  const url = new URL(config.comfyUrl);
+  const local = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(url.hostname);
+  if (!local && url.protocol !== "https:") {
+    throw new ToolError("COMFYUI_URL doit être local (127.0.0.1) ou en HTTPS.");
+  }
+  return url.toString().replace(/\/$/, "");
+}
+
+async function comfy(pathname: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${baseUrl()}${pathname}`, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
+    throw new ToolError(
+      `ComfyUI ne répond pas à ${config.comfyUrl}. Lance ComfyUI sur ton ordinateur, puis réessaie.`,
+      { cause: error },
+    );
+  }
+}
+
+/** Nombre d'images valide pour les modèles vidéo courants (forme 8n + 1). */
+export function frameCount(seconds: number, fps: number): number {
+  const raw = Math.max(9, Math.round(seconds * fps));
+  return Math.round((raw - 1) / 8) * 8 + 1;
+}
+
+/** Remplace les marqueurs du workflow, sans jamais toucher au reste. */
+export function fillWorkflow(node: unknown, values: Record<string, string | number>): unknown {
+  if (typeof node === "string") {
+    if (node in values) return values[node];
+    let text = node;
+    for (const [marker, value] of Object.entries(values)) {
+      text = text.split(marker).join(String(value));
+    }
+    return text;
+  }
+  if (Array.isArray(node)) return node.map((item) => fillWorkflow(item, values));
+  if (node && typeof node === "object") {
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [key, fillWorkflow(value, values)]),
+    );
+  }
+  return node;
+}
+
+async function loadWorkflow(): Promise<Record<string, unknown>> {
+  let text: string;
+  try {
+    text = await readFile(config.comfyWorkflow, "utf8");
+  } catch {
+    throw new ToolError(
+      `Workflow ComfyUI introuvable : ${config.comfyWorkflow}. Exporte ton workflow avec « Export (API) » et place-le à cet endroit (voir workflows/README.md).`,
+    );
+  }
+  if (!text.includes("__IMAGE__") || !text.includes("__PROMPT__")) {
+    throw new ToolError(
+      "Le workflow doit contenir les marqueurs __IMAGE__ et __PROMPT__ (voir workflows/README.md).",
+    );
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ToolError("Le workflow ComfyUI n’est pas un JSON valide.");
+  }
+}
+
+async function uploadImage(input: MediaInput): Promise<string> {
+  const media = await loadMedia(input, "image");
+  const form = new FormData();
+  const ext = path.extname(media.name) || ".png";
+  form.append(
+    "image",
+    new Blob([new Uint8Array(media.data)], { type: media.mimeType }),
+    `3-2-1-${randomUUID()}${ext}`,
+  );
+  form.append("overwrite", "true");
+  const response = await comfy("/upload/image", { method: "POST", body: form });
+  if (!response.ok) {
+    throw new ToolError(`ComfyUI a refusé l’image (HTTP ${response.status}).`);
+  }
+  const body = (await response.json()) as { name?: string; subfolder?: string };
+  if (!body.name) throw new ToolError("ComfyUI n’a pas renvoyé le nom de l’image.");
+  return body.subfolder ? `${body.subfolder}/${body.name}` : body.name;
+}
+
+type OutputFile = { filename: string; subfolder?: string; type?: string };
+
+export function findVideo(outputs: Record<string, Record<string, unknown>>): OutputFile | null {
+  const files: OutputFile[] = [];
+  for (const nodeOutput of Object.values(outputs ?? {})) {
+    for (const list of Object.values(nodeOutput ?? {})) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (item && typeof item === "object" && typeof (item as OutputFile).filename === "string") {
+          files.push(item as OutputFile);
+        }
+      }
+    }
+  }
+  for (const ext of VIDEO_EXTENSIONS) {
+    const match = files.find((f) => f.filename.toLowerCase().endsWith(ext) && f.type !== "temp");
+    if (match) return match;
+  }
+  return null;
+}
+
+async function waitForResult(promptId: string): Promise<OutputFile> {
+  const deadline = Date.now() + config.comfyTimeoutMs;
+  while (Date.now() < deadline) {
+    const response = await comfy(`/history/${encodeURIComponent(promptId)}`);
+    if (response.ok) {
+      const history = (await response.json()) as Record<
+        string,
+        { status?: { status_str?: string; messages?: unknown[] }; outputs?: Record<string, Record<string, unknown>> }
+      >;
+      const entry = history[promptId];
+      if (entry?.status?.status_str === "error") {
+        throw new ToolError(
+          "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la résolution ou la durée).",
+        );
+      }
+      if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
+        const video = findVideo(entry.outputs);
+        if (video) return video;
+        throw new ToolError(
+          "La génération est terminée, mais le workflow n’a produit aucune vidéo. Ajoute un nœud qui enregistre la vidéo (MP4) à la fin du workflow.",
+        );
+      }
+    }
+    await wait(config.comfyPollMs);
+  }
+  throw new ToolError(
+    `La vidéo n’était pas prête après ${Math.round(config.comfyTimeoutMs / 60000)} minutes. Augmente COMFYUI_TIMEOUT_MIN ou réduis la durée.`,
+  );
+}
+
+export async function animateImageLocal(input: LocalAnimationInput) {
+  const workflow = await loadWorkflow();
+  const image = await uploadImage(input);
+  const fps = config.localFps;
+  const frames = frameCount(input.duree, fps);
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  const prompt = fillWorkflow(workflow, {
+    __IMAGE__: image,
+    __PROMPT__: input.prompt,
+    __NEGATIVE__:
+      input.negative_prompt ||
+      "flou, déformation, basse qualité, saccades, image figée, doigts en trop",
+    __FRAMES__: frames,
+    __FPS__: fps,
+    __SEED__: seed,
+  });
+
+  const started = Date.now();
+  const queued = await comfy("/prompt", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt, client_id: "3-2-1-action" }),
+  });
+  if (!queued.ok) {
+    const detail = await queued.text().catch(() => "");
+    throw new ToolError(
+      `ComfyUI a refusé le workflow (HTTP ${queued.status}). Un nœud ou un modèle manque peut-être. ${detail.slice(0, 400)}`,
+    );
+  }
+  const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
+  if (!promptId) throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+
+  const file = await waitForResult(promptId);
+  const params = new URLSearchParams({
+    filename: file.filename,
+    subfolder: file.subfolder ?? "",
+    type: file.type ?? "output",
+  });
+  const download = await comfy(`/view?${params}`, { signal: AbortSignal.timeout(300_000) });
+  if (!download.ok) throw new ToolError(`Impossible de récupérer la vidéo (HTTP ${download.status}).`);
+  const data = Buffer.from(await download.arrayBuffer());
+
+  const ext = path.extname(file.filename).toLowerCase();
+  await mkdir(config.outputDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const savedPath = path.join(config.outputDir, `action-${stamp}${ext}`);
+  await writeFile(savedPath, data, { flag: "wx" });
+
+  return {
+    data,
+    mimeType: MIME[ext] ?? "video/mp4",
+    savedPath,
+    info: {
+      statut: "termine",
+      moteur: "local (ComfyUI)",
+      fichier_local: savedPath,
+      duree_demandee_secondes: input.duree,
+      images: frames,
+      images_par_seconde: fps,
+      graine: seed,
+      temps_generation_secondes: Math.round((Date.now() - started) / 1000),
+      cout: "0 $ — calculé par ta propre carte graphique",
+    },
+  };
+}

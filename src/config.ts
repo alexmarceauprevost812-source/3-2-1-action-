@@ -1,6 +1,12 @@
 import { config as loadEnv } from "dotenv";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-loadEnv({ quiet: true });
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+loadEnv({ quiet: true, path: path.join(root, ".env") });
+
+const backend = (process.env.VIDEO_BACKEND?.trim().toLowerCase() || "local") as "local" | "fal";
 
 export const config = {
   falKey: process.env.FAL_KEY?.trim() ?? "",
@@ -10,12 +16,31 @@ export const config = {
   geminiKey:
     process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim() || "",
   geminiModel: process.env.GEMINI_VIDEO_MODEL?.trim() || "gemini-3.8-flash",
+  videoBackend: backend === "fal" ? "fal" : "local",
+  comfyUrl: process.env.COMFYUI_URL?.trim() || "http://127.0.0.1:8188",
+  comfyWorkflow: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW?.trim() || "workflows/animation-locale.json",
+  ),
+  comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
+  comfyPollMs: Number.parseInt(process.env.COMFYUI_POLL_MS || "2000", 10),
+  localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
+  outputDir:
+    process.env.SORTIE_VIDEOS?.trim() || path.join(os.homedir(), "Videos", "3-2-1-action"),
+  inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,
 } as const;
 
 export function configurationStatus() {
   return {
+    moteur_video: config.videoBackend,
+    animation_locale: {
+      actif: config.videoBackend === "local",
+      comfyui: config.comfyUrl,
+      workflow: config.comfyWorkflow,
+      dossier_videos: config.outputDir,
+    },
     animation: {
       configuree: Boolean(config.falKey),
       fournisseur: "fal.ai",

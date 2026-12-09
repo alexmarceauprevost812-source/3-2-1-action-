@@ -6,12 +6,26 @@
 
 | Outil | Fonction |
 | --- | --- |
-| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement. Durées acceptées : 3 à 15 secondes. Audio facultatif. |
+| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. |
 | `regarder_video` | Produit un résumé, une chronologie, les mouvements, les changements de scène, les sons et les incertitudes. |
 | `questionner_video` | Répond à une question précise sur une vidéo ou un moment donné. |
 | `verifier_configuration` | Indique quels services sont configurés, sans révéler de clé. |
 
 L’outil accepte un **chemin local absolu** ou une **URL HTTPS publique**. Pour une image locale, le fichier est transmis au service de génération. Pour une vidéo, le fichier complet est transmis au modèle multimodal : l’outil ne remplace pas la vidéo par quelques captures.
+
+## Mode local gratuit (par défaut)
+
+Par défaut, `animer_image` ne paie rien : il envoie l’image à **ComfyUI**, qui fait tourner un modèle vidéo libre sur **ta propre carte graphique**. La vidéo terminée est enregistrée dans `Vidéos/3-2-1-action` **et renvoyée directement dans la réponse de l’outil**, pour qu’elle revienne dans le chat de l’IA.
+
+```
+Toi (chat) → IA → outil MCP 3-2-1-action → ComfyUI → ta carte graphique → vidéo MP4 → retour dans le chat
+```
+
+1. Installe ComfyUI et un modèle image-vers-vidéo libre (LTX-Video, Wan…).
+2. Prépare `workflows/animation-locale.json` en suivant `workflows/README.md`.
+3. Lance ComfyUI, puis demande une vidéo depuis le chat.
+
+Pour utiliser fal.ai à la place (payant), mets `VIDEO_BACKEND=fal` et `FAL_KEY` dans `.env`.
 
 ## Installation
 
@@ -26,7 +40,9 @@ npm run build
 
 Copie ensuite `.env.example` vers `.env` et renseigne les clés dans ton environnement local. Ne publie jamais ce fichier `.env`.
 
-- `FAL_KEY` : animation image-vers-vidéo avec fal.ai.
+- `VIDEO_BACKEND` : `local` (gratuit, par défaut) ou `fal` (payant).
+- `COMFYUI_URL`, `COMFYUI_WORKFLOW` : adresse de ComfyUI et workflow exporté.
+- `FAL_KEY` : animation image-vers-vidéo avec fal.ai (mode `fal` seulement).
 - `GEMINI_API_KEY` : analyse vidéo et audio avec Google Gemini.
 - `FAL_VIDEO_MODEL` et `GEMINI_VIDEO_MODEL` : modèles remplaçables sans modifier le code.
 

@@ -10,8 +10,7 @@ console.log(
           command: "node",
           args: [path.join(root, "dist", "index.js")],
           env: {
-            FAL_KEY: "RENSEIGNER_DANS_LA_CONFIGURATION",
-            GEMINI_API_KEY: "RENSEIGNER_DANS_LA_CONFIGURATION",
+            VIDEO_BACKEND: "local",
           },
         },
       },

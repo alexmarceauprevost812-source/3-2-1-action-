@@ -71,7 +71,8 @@ function filtreVoix(r: Replique, index: number, sampleRate: number) {
   const parts: string[] = [];
   if (hauteur !== 1) parts.push(`asetrate=${Math.round(sampleRate * hauteur)}`);
   // atempo accepte 0.5 à 2 : on enchaîne si besoin.
-  let tempo = vitesse;
+  // asetrate accélère déjà de « hauteur » : on compense pour garder la durée voulue.
+  let tempo = vitesse / hauteur;
   while (tempo > 2) {
     parts.push("atempo=2");
     tempo /= 2;
@@ -82,7 +83,7 @@ function filtreVoix(r: Replique, index: number, sampleRate: number) {
   }
   if (tempo !== 1) parts.push(`atempo=${tempo.toFixed(4)}`);
   parts.push("aresample=44100", "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=mono");
-  if (r.volume && r.volume !== 1) parts.push(`volume=${r.volume}`);
+  if (r.volume !== undefined && r.volume !== 1) parts.push(`volume=${r.volume}`);
   const delai = Math.max(0, Math.round(r.debut_secondes * 1000));
   parts.push(`adelay=${delai}:all=1`);
   return `[${index}:a]${parts.join(",")}[v${index}]`;

@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import express from "express";
-import { mkdtemp, writeFile, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir } from "node:fs/promises";
 import type { Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -22,8 +22,10 @@ let transport: StdioClientTransport;
 beforeAll(async () => {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
-  app.post("/upload/image", (req, res) => {
+  app.post("/upload/image", async (req, res) => {
     uploads += 1;
+    await mkdir(path.join(tmp, "entree"), { recursive: true });
+    await writeFile(path.join(tmp, "entree", "main.png"), "x");
     req.resume();
     req.on("end", () => res.json({ name: "main.png", subfolder: "", type: "input" }));
   });
@@ -42,6 +44,7 @@ beforeAll(async () => {
       },
     });
   });
+  app.get("/queue", (_req, res) => res.json({ queue_running: [], queue_pending: [] }));
   app.get("/view", (_req, res) => res.type("video/mp4").send(FAKE_MP4));
   await new Promise<void>((resolve) => {
     fakeComfy = app.listen(0, "127.0.0.1", () => resolve());
@@ -52,7 +55,7 @@ beforeAll(async () => {
   const workflow = {
     "1": { class_type: "LoadImage", inputs: { image: "__IMAGE__" } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: "__PROMPT__" } },
-    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__" } },
+    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__", width: "__LARGEUR__", height: "__HAUTEUR__" } },
   };
   await writeFile(path.join(tmp, "wf.json"), JSON.stringify(workflow));
   const workflowFin = {
@@ -81,6 +84,8 @@ beforeAll(async () => {
       COMFYUI_WORKFLOW_DEBUT_FIN: path.join(tmp, "wf-fin.json"),
       COMFYUI_POLL_MS: "50",
       SORTIE_VIDEOS: path.join(tmp, "videos"),
+      COMFYUI_DOSSIER_ENTREE: path.join(tmp, "entree"),
+      PIPER_VOIX: path.join(tmp, "voix-absente.onnx"),
     },
     stderr: "pipe",
   });
@@ -140,22 +145,60 @@ describe("moteur local (ComfyUI)", () => {
     expect(saved).toHaveLength(1);
     expect((await readFile(path.join(tmp, "videos", saved[0]))).equals(FAKE_MP4)).toBe(true);
 
+    // L’image téléversée dans ComfyUI a été effacée après la génération.
+    expect(await readdir(path.join(tmp, "entree"))).toHaveLength(0);
+
     // Le workflow envoyé à ComfyUI contient les vraies valeurs.
     expect(uploads).toBe(1);
     expect(lastPrompt?.["1"].inputs.image).toBe("main.png");
     expect(lastPrompt?.["2"].inputs.text).toBe("la main se ferme en poing puis se rouvre");
     expect(lastPrompt?.["3"].inputs.length).toBe(121);
     expect(typeof lastPrompt?.["3"].inputs.seed).toBe("number");
+    // Format vertical par défaut.
+    expect(lastPrompt?.["3"].inputs.width).toBe(480);
+    expect(lastPrompt?.["3"].inputs.height).toBe(832);
   }, 20_000);
 
   it("respecte output_path quand l’utilisateur choisit le fichier", async () => {
     const target = path.join(tmp, "choisi", "ma-main.mp4");
     const response = await client.callTool({
       name: "animer_image",
-      arguments: { image_path: path.join(tmp, "main.png"), prompt: "poing", output_path: target },
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "poing", output_path: target, format: "horizontal" },
     });
     expect(response.isError).toBeFalsy();
+    expect(lastPrompt?.["3"].inputs.width).toBe(832);
+    expect(lastPrompt?.["3"].inputs.height).toBe(480);
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
+  }, 20_000);
+
+  it("mode parallèle : lance, répond tout de suite, puis récupère la vidéo", async () => {
+    const started = await client.callTool({
+      name: "lancer_animation",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "en parallèle", duree: 5 },
+    });
+    expect(started.isError).toBeFalsy();
+    const info = JSON.parse((started.content as Array<{ text: string }>)[0].text);
+    expect(info.statut).toBe("en_cours");
+    expect(info.numero).toBeTruthy();
+
+    const got = await client.callTool({
+      name: "recuperer_video",
+      arguments: { numero: info.numero, attente_secondes: 5 },
+    });
+    expect(got.isError).toBeFalsy();
+    const content = got.content as Array<Record<string, any>>;
+    expect(JSON.parse(content[0].text).statut).toBe("termine");
+    const embedded = content.find((c) => c.type === "resource");
+    expect(Buffer.from(embedded?.resource.blob, "base64").equals(FAKE_MP4)).toBe(true);
+
+    const unknown = await client.callTool({ name: "recuperer_video", arguments: { numero: "999" } });
+    expect(unknown.isError).toBe(true);
+  }, 20_000);
+
+  it("faire_parler explique quoi installer quand la voix manque", async () => {
+    const response = await client.callTool({ name: "faire_parler", arguments: { texte: "Attention!" } });
+    expect(response.isError).toBe(true);
+    expect((response.content as Array<{ text: string }>)[0].text).toContain("download_voices");
   }, 20_000);
 
   it("utilise le workflow « début + fin » quand on donne une image de fin", async () => {

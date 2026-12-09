@@ -178,7 +178,20 @@ async function waitForResult(promptId: string): Promise<OutputFile> {
   );
 }
 
-export async function animateImageLocal(input: LocalAnimationInput) {
+type LocalJob = {
+  promptId: string;
+  input: LocalAnimationInput;
+  frames: number;
+  fps: number;
+  seed: number;
+  started: number;
+};
+
+/** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
+const jobs = new Map<string, LocalJob>();
+let jobCounter = 0;
+
+async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   const workflow = await loadWorkflow();
   const image = await uploadImage(input);
   const fps = config.localFps;
@@ -209,8 +222,32 @@ export async function animateImageLocal(input: LocalAnimationInput) {
   }
   const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
   if (!promptId) throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
+  return { promptId, input, frames, fps, seed, started };
+}
 
-  const file = await waitForResult(promptId);
+/** Regarde une seule fois où en est une tâche : null si elle calcule encore. */
+async function checkOnce(promptId: string): Promise<OutputFile | null> {
+  const response = await comfy(`/history/${encodeURIComponent(promptId)}`);
+  if (!response.ok) return null;
+  const history = (await response.json()) as Record<
+    string,
+    { status?: { status_str?: string }; outputs?: Record<string, Record<string, unknown>> }
+  >;
+  const entry = history[promptId];
+  if (entry?.status?.status_str === "error") {
+    throw new ToolError(
+      "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la durée).",
+    );
+  }
+  if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
+    const video = findVideo(entry.outputs);
+    if (video) return video;
+    throw new ToolError("La génération est terminée, mais le workflow n’a produit aucune vidéo.");
+  }
+  return null;
+}
+
+async function finishLocal(job: LocalJob, file: OutputFile) {
   const params = new URLSearchParams({
     filename: file.filename,
     subfolder: file.subfolder ?? "",
@@ -222,11 +259,11 @@ export async function animateImageLocal(input: LocalAnimationInput) {
 
   const ext = path.extname(file.filename).toLowerCase();
   let savedPath: string;
-  if (input.output_path) {
-    if (!path.isAbsolute(input.output_path)) {
+  if (job.input.output_path) {
+    if (!path.isAbsolute(job.input.output_path)) {
       throw new ToolError("output_path doit être un chemin absolu.");
     }
-    savedPath = input.output_path;
+    savedPath = job.input.output_path;
   } else {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
     savedPath = path.join(config.outputDir, `action-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
@@ -249,12 +286,62 @@ export async function animateImageLocal(input: LocalAnimationInput) {
       statut: "termine",
       moteur: "local (ComfyUI)",
       fichier_local: savedPath,
-      duree_demandee_secondes: input.duree,
-      images: frames,
-      images_par_seconde: fps,
-      graine: seed,
-      temps_generation_secondes: Math.round((Date.now() - started) / 1000),
+      duree_demandee_secondes: job.input.duree,
+      images: job.frames,
+      images_par_seconde: job.fps,
+      graine: job.seed,
+      temps_generation_secondes: Math.round((Date.now() - job.started) / 1000),
       cout: "0 $ — calculé par ta propre carte graphique",
+    },
+  };
+}
+
+/** Mode direct : lance et attend la fin (pratique pour les clips courts). */
+export async function animateImageLocal(input: LocalAnimationInput) {
+  const job = await submitLocal(input);
+  const file = await waitForResult(job.promptId);
+  return finishLocal(job, file);
+}
+
+/** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */
+export async function startAnimationLocal(input: LocalAnimationInput) {
+  const job = await submitLocal(input);
+  jobCounter += 1;
+  const numero = String(jobCounter);
+  jobs.set(numero, job);
+  const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
+    | { queue_pending?: unknown[]; queue_running?: unknown[] }
+    | null;
+  return {
+    statut: "en_cours",
+    numero,
+    message: `C’est parti ! Vidéo numéro ${numero} lancée. Demande-la avec recuperer_video quand tu veux.`,
+    file_attente: queue ? (queue.queue_running?.length ?? 0) + (queue.queue_pending?.length ?? 0) : undefined,
+    temps_estime_secondes: Math.round(job.frames * 1.6),
+  };
+}
+
+/** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
+export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) {
+  const job = jobs.get(numero);
+  if (!job) throw new ToolError(`Aucune vidéo numéro ${numero} dans cette session.`);
+  const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, 100)) * 1000;
+  for (;;) {
+    const file = await checkOnce(job.promptId);
+    if (file) {
+      jobs.delete(numero);
+      return { pret: true as const, video: await finishLocal(job, file) };
+    }
+    if (Date.now() >= deadline) break;
+    await wait(config.comfyPollMs);
+  }
+  return {
+    pret: false as const,
+    info: {
+      statut: "en_cours",
+      numero,
+      ecoule_secondes: Math.round((Date.now() - job.started) / 1000),
+      message: "Pas encore prête : redemande dans une minute.",
     },
   };
 }

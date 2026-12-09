@@ -42,6 +42,7 @@ beforeAll(async () => {
       },
     });
   });
+  app.get("/queue", (_req, res) => res.json({ queue_running: [], queue_pending: [] }));
   app.get("/view", (_req, res) => res.type("video/mp4").send(FAKE_MP4));
   await new Promise<void>((resolve) => {
     fakeComfy = app.listen(0, "127.0.0.1", () => resolve());
@@ -150,6 +151,30 @@ describe("moteur local (ComfyUI)", () => {
     });
     expect(response.isError).toBeFalsy();
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
+  }, 20_000);
+
+  it("mode parallèle : lance, répond tout de suite, puis récupère la vidéo", async () => {
+    const started = await client.callTool({
+      name: "lancer_animation",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "en parallèle", duree: 5 },
+    });
+    expect(started.isError).toBeFalsy();
+    const info = JSON.parse((started.content as Array<{ text: string }>)[0].text);
+    expect(info.statut).toBe("en_cours");
+    expect(info.numero).toBeTruthy();
+
+    const got = await client.callTool({
+      name: "recuperer_video",
+      arguments: { numero: info.numero, attente_secondes: 5 },
+    });
+    expect(got.isError).toBeFalsy();
+    const content = got.content as Array<Record<string, any>>;
+    expect(JSON.parse(content[0].text).statut).toBe("termine");
+    const embedded = content.find((c) => c.type === "resource");
+    expect(Buffer.from(embedded?.resource.blob, "base64").equals(FAKE_MP4)).toBe(true);
+
+    const unknown = await client.callTool({ name: "recuperer_video", arguments: { numero: "999" } });
+    expect(unknown.isError).toBe(true);
   }, 20_000);
 
   it("explique clairement quand ComfyUI n’est pas lancé", async () => {

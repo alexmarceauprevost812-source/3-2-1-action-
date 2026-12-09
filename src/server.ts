@@ -3,7 +3,7 @@ import { z } from "zod";
 import { animateImage, type AnimationInput } from "./animation.js";
 import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
-import { animateImageLocal } from "./local.js";
+import { animateImageLocal, fetchAnimationLocal, startAnimationLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
@@ -46,38 +46,48 @@ function toMedia(args: SourceArgs) {
   };
 }
 
+type LocalVideo = Awaited<ReturnType<typeof animateImageLocal>>;
+
+/** Met la vidéo dans la réponse de l’outil, pour qu’elle revienne dans le chat. */
+function videoContent(video: LocalVideo) {
+  const content: Array<Record<string, unknown>> = [
+    { type: "text", text: JSON.stringify(video.info, null, 2) },
+  ];
+  const uri = pathToFileURL(video.savedPath).toString();
+  if (video.data.length <= config.inlineVideoMaxBytes) {
+    content.push({
+      type: "resource",
+      resource: { uri, mimeType: video.mimeType, blob: video.data.toString("base64") },
+    });
+  }
+  content.push({
+    type: "resource_link",
+    uri,
+    name: video.savedPath.split(/[\\/]/).pop(),
+    mimeType: video.mimeType,
+    description: "Vidéo générée localement par 3-2-1-action",
+  });
+  return { content } as { content: never[] };
+}
+
+function localInput(args: Record<string, unknown>) {
+  return {
+    ...toMedia(args as SourceArgs),
+    prompt: String(args.prompt),
+    duree: Number(args.duree ?? 5),
+    negative_prompt: args.negative_prompt as string | undefined,
+    output_path: args.output_path as string | undefined,
+  };
+}
+
 async function animate(args: Record<string, unknown>) {
   const media = toMedia(args as SourceArgs);
   if (config.videoBackend === "fal") {
     return result(() => animateImage({ ...(args as AnimationInput), ...media }));
   }
   try {
-    const video = await animateImageLocal({
-      ...media,
-      prompt: String(args.prompt),
-      duree: Number(args.duree ?? 5),
-      negative_prompt: args.negative_prompt as string | undefined,
-      output_path: args.output_path as string | undefined,
-    });
-    const content: Array<Record<string, unknown>> = [
-      { type: "text", text: JSON.stringify(video.info, null, 2) },
-    ];
-    const uri = pathToFileURL(video.savedPath).toString();
-    if (video.data.length <= config.inlineVideoMaxBytes) {
-      // La vidéo elle-même voyage dans la réponse, pour revenir dans le chat.
-      content.push({
-        type: "resource",
-        resource: { uri, mimeType: video.mimeType, blob: video.data.toString("base64") },
-      });
-    }
-    content.push({
-      type: "resource_link",
-      uri,
-      name: video.savedPath.split(/[\\/]/).pop(),
-      mimeType: video.mimeType,
-      description: "Vidéo générée localement par 3-2-1-action",
-    });
-    return { content } as { content: never[] };
+    const video = await animateImageLocal(localInput(args));
+    return videoContent(video);
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
   }
@@ -151,6 +161,46 @@ export function createMcpServer(): McpServer {
     },
     async (args) =>
       result(() => analyzeVideo({ ...(args as VideoAnalysisInput), ...toMedia(args) })),
+  );
+
+  server.registerTool(
+    "lancer_animation",
+    {
+      title: "Lancer une animation en arrière-plan",
+      description:
+        "Mode parallèle (IA locale) : lance la vidéo et répond tout de suite avec un numéro, sans attendre la fin. À utiliser pour les clips de 4 secondes et plus, ou pour lancer plusieurs vidéos à la suite. Récupère ensuite la vidéo avec recuperer_video.",
+      inputSchema: {
+        image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
+        image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
+        prompt: z.string().min(3).max(4000).describe("Décris les actions, le mouvement et l’ambiance."),
+        duree: z.number().int().min(3).max(15).default(5),
+        negative_prompt: z.string().max(1000).optional(),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
+      },
+    },
+    async (args) => result(() => startAnimationLocal(localInput(args))),
+  );
+
+  server.registerTool(
+    "recuperer_video",
+    {
+      title: "Récupérer une vidéo lancée",
+      description:
+        "Va chercher une vidéo lancée avec lancer_animation. Attend au plus `attente_secondes` (100 max). Si elle est prête, la vidéo revient dans la réponse ; sinon, redemande plus tard.",
+      inputSchema: {
+        numero: z.string().describe("Le numéro donné par lancer_animation."),
+        attente_secondes: z.number().int().min(0).max(100).default(60),
+      },
+    },
+    async (args) => {
+      try {
+        const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 60));
+        if (out.pret) return videoContent(out.video);
+        return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
   );
 
   return server;

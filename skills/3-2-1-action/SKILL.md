@@ -1,0 +1,34 @@
+---
+name: 3-2-1-action
+description: Anime une image en vraie vidéo fluide, regarde une vidéo complète avec son audio ou répond à une question temporelle sur une vidéo. À utiliser quand la demande concerne image-vers-vidéo, mouvement, animation, cinéma, chronologie ou compréhension vidéo.
+---
+
+# 3, 2, 1… Action !
+
+Utilise directement les outils MCP `3-2-1-action`. Ne crée pas de diaporama et ne prétends jamais avoir généré ou regardé une vidéo sans avoir reçu un résultat réussi de l’outil.
+
+## Avant la première utilisation
+
+Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur veut vérifier l’installation. Ne demande jamais la valeur d’une clé API dans le chat : indique seulement la variable d’environnement à configurer.
+
+## Animer une image
+
+1. Résous l’image jointe vers son chemin local absolu. Une URL HTTPS publique est aussi acceptée.
+2. Transforme la demande en description précise du sujet, des actions, du mouvement de caméra, du rythme et de l’ambiance. Ne change pas l’intention de l’utilisateur.
+3. Appelle `animer_image` avec `image_path` ou `image_url`, jamais les deux. Utilise `duree: 5` sauf demande contraire.
+4. Si l’utilisateur demande un fichier local, fournis un `output_path` absolu se terminant par `.mp4` et qui n’existe pas déjà.
+5. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
+
+## Regarder ou questionner une vidéo
+
+- Pour une analyse générale, appelle `regarder_video` avec `video_path` ou `video_url`.
+- Pour une question précise ou un segment temporel, appelle `questionner_video` avec la question et exactement une source.
+- Présente la chronologie et les incertitudes retournées. Ne transforme pas une hypothèse du modèle en fait observé.
+- L’outil envoie la vidéo au modèle multimodal ; il ne prétend pas créer une expérience humaine de cinéma.
+
+## Limites et sécurité
+
+- Les générations et analyses nécessitent les services externes configurés et peuvent entraîner des frais.
+- Ne lis que les fichiers multimédias fournis ou explicitement choisis par l’utilisateur.
+- N’écrase jamais un fichier existant.
+- Si une clé manque, explique la configuration nécessaire et ne fabrique pas de résultat de démonstration.

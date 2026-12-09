@@ -153,6 +153,8 @@ export function findVideo(outputs: Record<string, Record<string, unknown>>): Out
 }
 
 class TimeoutError extends ToolError {}
+/** Échec confirmé par ComfyUI lui-même (pas une simple coupure de connexion). */
+class JobFailedError extends ToolError {}
 
 async function waitForResult(promptId: string): Promise<OutputFile> {
   const deadline = Date.now() + config.comfyTimeoutMs;
@@ -165,14 +167,14 @@ async function waitForResult(promptId: string): Promise<OutputFile> {
       >;
       const entry = history[promptId];
       if (entry?.status?.status_str === "error") {
-        throw new ToolError(
+        throw new JobFailedError(
           "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la résolution ou la durée).",
         );
       }
       if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
         const video = findVideo(entry.outputs);
         if (video) return video;
-        throw new ToolError(
+        throw new JobFailedError(
           "La génération est terminée, mais le workflow n’a produit aucune vidéo. Ajoute un nœud qui enregistre la vidéo (MP4) à la fin du workflow.",
         );
       }
@@ -244,14 +246,14 @@ async function checkOnce(promptId: string): Promise<OutputFile | null> {
   >;
   const entry = history[promptId];
   if (entry?.status?.status_str === "error") {
-    throw new ToolError(
+    throw new JobFailedError(
       "ComfyUI a échoué pendant la génération. Regarde la fenêtre de ComfyUI pour le détail (souvent : mémoire vidéo insuffisante ; baisse la durée).",
     );
   }
   if (entry?.outputs && Object.keys(entry.outputs).length > 0) {
     const video = findVideo(entry.outputs);
     if (video) return video;
-    throw new ToolError("La génération est terminée, mais le workflow n’a produit aucune vidéo.");
+    throw new JobFailedError("La génération est terminée, mais le workflow n’a produit aucune vidéo.");
   }
   return null;
 }
@@ -327,8 +329,9 @@ async function cleanupWhenDone(job: LocalJob) {
   while (Date.now() < deadline) {
     try {
       if (await checkOnce(job.promptId)) break;
-    } catch {
-      break; // échec confirmé par ComfyUI : on peut effacer
+    } catch (error) {
+      if (error instanceof JobFailedError) break; // échec confirmé : on peut effacer
+      // simple coupure de connexion : on réessaie plus tard
     }
     await wait(Math.max(config.comfyPollMs, 5000));
   }
@@ -345,7 +348,8 @@ export async function animateImageLocal(input: LocalAnimationInput) {
     file = await waitForResult(job.promptId);
   } catch (error) {
     // Délai dépassé : ComfyUI peut encore avoir besoin de l'image, on la garde.
-    if (!(error instanceof TimeoutError)) await cleanupUpload(job);
+    // On efface seulement si ComfyUI a confirmé l'échec (pas sur un délai ou une coupure).
+    if (error instanceof JobFailedError) await cleanupUpload(job);
     throw error;
   }
   await cleanupUpload(job);
@@ -381,8 +385,11 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) 
     try {
       file = await checkOnce(job.promptId);
     } catch (error) {
-      jobs.delete(numero);
-      await cleanupUpload(job);
+      if (error instanceof JobFailedError) {
+        jobs.delete(numero);
+        await cleanupUpload(job);
+      }
+      // Coupure passagère : le numéro reste valide, on pourra redemander.
       throw error;
     }
     if (file) {

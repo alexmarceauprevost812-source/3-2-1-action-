@@ -363,6 +363,8 @@ export async function startAnimationLocal(input: LocalAnimationInput) {
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
   jobs.set(numero, job);
   void cleanupWhenDone(job);
+  // Une tâche jamais récupérée est oubliée après le délai max + 24 h, pour ne pas garder de mémoire inutile.
+  setTimeout(() => jobs.delete(numero), config.comfyTimeoutMs + 24 * 3600_000).unref();
   const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
     | { queue_pending?: unknown[]; queue_running?: unknown[] }
     | null;

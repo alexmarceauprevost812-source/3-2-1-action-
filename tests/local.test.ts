@@ -142,6 +142,16 @@ describe("moteur local (ComfyUI)", () => {
     expect(typeof lastPrompt?.["3"].inputs.seed).toBe("number");
   }, 20_000);
 
+  it("respecte output_path quand l’utilisateur choisit le fichier", async () => {
+    const target = path.join(tmp, "choisi", "ma-main.mp4");
+    const response = await client.callTool({
+      name: "animer_image",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "poing", output_path: target },
+    });
+    expect(response.isError).toBeFalsy();
+    expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
+  }, 20_000);
+
   it("explique clairement quand ComfyUI n’est pas lancé", async () => {
     fakeComfy.close();
     const response = await client.callTool({

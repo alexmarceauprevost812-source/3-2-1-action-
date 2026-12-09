@@ -22,6 +22,7 @@ export type LocalAnimationInput = MediaInput & {
   prompt: string;
   duree: number;
   negative_prompt?: string;
+  output_path?: string;
 };
 
 const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".gif", ".webp"];
@@ -220,10 +221,25 @@ export async function animateImageLocal(input: LocalAnimationInput) {
   const data = Buffer.from(await download.arrayBuffer());
 
   const ext = path.extname(file.filename).toLowerCase();
-  await mkdir(config.outputDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const savedPath = path.join(config.outputDir, `action-${stamp}${ext}`);
-  await writeFile(savedPath, data, { flag: "wx" });
+  let savedPath: string;
+  if (input.output_path) {
+    if (!path.isAbsolute(input.output_path)) {
+      throw new ToolError("output_path doit être un chemin absolu.");
+    }
+    savedPath = input.output_path;
+  } else {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
+    savedPath = path.join(config.outputDir, `action-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
+  }
+  await mkdir(path.dirname(savedPath), { recursive: true });
+  try {
+    await writeFile(savedPath, data, { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new ToolError("Le fichier de sortie existe déjà ; choisis un nouveau chemin.");
+    }
+    throw error;
+  }
 
   return {
     data,

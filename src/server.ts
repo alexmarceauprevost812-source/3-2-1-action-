@@ -57,6 +57,7 @@ async function animate(args: Record<string, unknown>) {
       prompt: String(args.prompt),
       duree: Number(args.duree ?? 5),
       negative_prompt: args.negative_prompt as string | undefined,
+      output_path: args.output_path as string | undefined,
     });
     const content: Array<Record<string, unknown>> = [
       { type: "text", text: JSON.stringify(video.info, null, 2) },

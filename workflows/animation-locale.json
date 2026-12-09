@@ -132,8 +132,8 @@
   },
   "55": {
     "inputs": {
-      "width": 480,
-      "height": 832,
+      "width": "__LARGEUR__",
+      "height": "__HAUTEUR__",
       "length": "__FRAMES__",
       "batch_size": 1,
       "vae": [

@@ -55,7 +55,7 @@ beforeAll(async () => {
   const workflow = {
     "1": { class_type: "LoadImage", inputs: { image: "__IMAGE__" } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: "__PROMPT__" } },
-    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__" } },
+    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__", width: "__LARGEUR__", height: "__HAUTEUR__" } },
   };
   await writeFile(path.join(tmp, "wf.json"), JSON.stringify(workflow));
   // PNG 1x1 valide
@@ -148,15 +148,20 @@ describe("moteur local (ComfyUI)", () => {
     expect(lastPrompt?.["2"].inputs.text).toBe("la main se ferme en poing puis se rouvre");
     expect(lastPrompt?.["3"].inputs.length).toBe(121);
     expect(typeof lastPrompt?.["3"].inputs.seed).toBe("number");
+    // Format vertical par défaut.
+    expect(lastPrompt?.["3"].inputs.width).toBe(480);
+    expect(lastPrompt?.["3"].inputs.height).toBe(832);
   }, 20_000);
 
   it("respecte output_path quand l’utilisateur choisit le fichier", async () => {
     const target = path.join(tmp, "choisi", "ma-main.mp4");
     const response = await client.callTool({
       name: "animer_image",
-      arguments: { image_path: path.join(tmp, "main.png"), prompt: "poing", output_path: target },
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "poing", output_path: target, format: "horizontal" },
     });
     expect(response.isError).toBeFalsy();
+    expect(lastPrompt?.["3"].inputs.width).toBe(832);
+    expect(lastPrompt?.["3"].inputs.height).toBe(480);
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
   }, 20_000);
 

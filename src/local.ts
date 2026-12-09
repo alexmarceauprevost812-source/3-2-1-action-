@@ -16,6 +16,8 @@ import { loadMedia, type MediaInput } from "./media.js";
  *   __FRAMES__   nombre d'images (nombre)
  *   __FPS__      images par seconde (nombre)
  *   __SEED__     graine aléatoire (nombre)
+ *   __LARGEUR__  largeur de la vidéo (nombre, facultatif)
+ *   __HAUTEUR__  hauteur de la vidéo (nombre, facultatif)
  */
 
 export type LocalAnimationInput = MediaInput & {
@@ -23,6 +25,17 @@ export type LocalAnimationInput = MediaInput & {
   duree: number;
   negative_prompt?: string;
   output_path?: string;
+  /** vertical 480×832 (défaut), horizontal 832×480 ou carre 640×640. */
+  format?: FormatVideo;
+};
+
+export type FormatVideo = "vertical" | "horizontal" | "carre";
+
+/** Tailles testées avec Wan 2.2 5B sur une carte de 8 Go (multiples de 32). */
+export const TAILLES: Record<FormatVideo, { largeur: number; hauteur: number }> = {
+  vertical: { largeur: 480, hauteur: 832 },
+  horizontal: { largeur: 832, hauteur: 480 },
+  carre: { largeur: 640, hauteur: 640 },
 };
 
 /** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
@@ -217,6 +230,8 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
     __FRAMES__: frames,
     __FPS__: fps,
     __SEED__: seed,
+    __LARGEUR__: TAILLES[input.format ?? "vertical"].largeur,
+    __HAUTEUR__: TAILLES[input.format ?? "vertical"].hauteur,
   });
 
   const started = Date.now();

@@ -32,6 +32,8 @@ Toi (chat) → IA → outil MCP 3-2-1-action → ComfyUI → ta carte graphique 
 
 Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 832, testé sur une RTX 5060 de 8 Go) est fourni dans `workflows/animation-locale.json`.
 
+**Formats** : `format` vaut `vertical` (480 × 832, par défaut), `horizontal` (832 × 480, idéal pour deux personnages côte à côte) ou `carre` (640 × 640). Pour un film, garde le même format pour toutes les scènes et donne la même taille à `monter_film`.
+
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
 
 **Brancher dans l’application Claude (Windows)** : `node scripts/brancher-claude.cjs`, puis redémarrer Claude. `node scripts/verifier-claude.cjs` aide au diagnostic.

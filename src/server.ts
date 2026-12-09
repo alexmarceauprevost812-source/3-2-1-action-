@@ -79,6 +79,7 @@ function localInput(args: Record<string, unknown>) {
     duree: Number(args.duree ?? 5),
     negative_prompt: args.negative_prompt as string | undefined,
     output_path: args.output_path as string | undefined,
+    format: args.format as "vertical" | "horizontal" | "carre" | undefined,
   };
 }
 
@@ -131,6 +132,10 @@ export function createMcpServer(): McpServer {
         audio: z.boolean().default(false).describe("Mode fal.ai seulement."),
         negative_prompt: z.string().max(1000).optional(),
         cfg_scale: z.number().min(0).max(1).default(0.5).describe("Mode fal.ai seulement."),
+        format: z
+          .enum(["vertical", "horizontal", "carre"])
+          .default("vertical")
+          .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
         output_path: z
           .string()
           .optional()
@@ -177,6 +182,10 @@ export function createMcpServer(): McpServer {
         prompt: z.string().min(3).max(4000).describe("Décris les actions, le mouvement et l’ambiance."),
         duree: z.number().int().min(3).max(15).default(5),
         negative_prompt: z.string().max(1000).optional(),
+        format: z
+          .enum(["vertical", "horizontal", "carre"])
+          .default("vertical")
+          .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },

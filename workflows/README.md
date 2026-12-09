@@ -15,6 +15,8 @@
 | `__FRAMES__` | Nombre d’images / longueur (facultatif) |
 | `__FPS__` | Images par seconde (facultatif) |
 | `__SEED__` | Graine (facultatif) |
+| `__LARGEUR__` | Largeur de la vidéo, selon `format` (facultatif) |
+| `__HAUTEUR__` | Hauteur de la vidéo, selon `format` (facultatif) |
 
 3. Menu **Workflow → Export (API)**. Enregistre le fichier ici sous le nom `animation-locale.json`.
 4. Le workflow doit finir par un nœud qui **enregistre la vidéo** (MP4 de préférence).

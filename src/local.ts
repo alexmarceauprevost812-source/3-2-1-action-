@@ -152,6 +152,8 @@ export function findVideo(outputs: Record<string, Record<string, unknown>>): Out
   return null;
 }
 
+class TimeoutError extends ToolError {}
+
 async function waitForResult(promptId: string): Promise<OutputFile> {
   const deadline = Date.now() + config.comfyTimeoutMs;
   while (Date.now() < deadline) {
@@ -177,7 +179,7 @@ async function waitForResult(promptId: string): Promise<OutputFile> {
     }
     await wait(config.comfyPollMs);
   }
-  throw new ToolError(
+  throw new TimeoutError(
     `La vidéo n’était pas prête après ${Math.round(config.comfyTimeoutMs / 60000)} minutes. Augmente COMFYUI_TIMEOUT_MIN ou réduis la durée.`,
   );
 }
@@ -338,12 +340,16 @@ async function cleanupWhenDone(job: LocalJob) {
 /** Mode direct : lance et attend la fin (pratique pour les clips courts). */
 export async function animateImageLocal(input: LocalAnimationInput) {
   const job = await submitLocal(input);
+  let file: OutputFile;
   try {
-    const file = await waitForResult(job.promptId);
-    return await finishLocal(job, file);
-  } finally {
-    await cleanupUpload(job);
+    file = await waitForResult(job.promptId);
+  } catch (error) {
+    // Délai dépassé : ComfyUI peut encore avoir besoin de l'image, on la garde.
+    if (!(error instanceof TimeoutError)) await cleanupUpload(job);
+    throw error;
   }
+  await cleanupUpload(job);
+  return finishLocal(job, file);
 }
 
 /** Mode parallèle : lance la vidéo et répond tout de suite avec un numéro. */

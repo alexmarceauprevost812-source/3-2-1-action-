@@ -8,6 +8,7 @@ import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { monterFilm } from "./montage.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
+import { clonerVoix } from "./clonage.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -407,6 +408,32 @@ export function createMcpServer(): McpServer {
       inputSchema: {},
     },
     async () => result(() => listerMicros()),
+  );
+
+  server.registerTool(
+    "cloner_voix",
+    {
+      title: "Cloner une voix (Qwen3-TTS local)",
+      description:
+        "Apprend une voix à partir d’un enregistrement de 3 à 15 secondes (voix_reference), puis lui fait dire n’importe quel texte. Gratuit, sur l’ordinateur (Qwen3-TTS, licence Apache 2.0). Seulement avec la voix de l’utilisateur ou d’une personne qui a donné sa permission. Le texte de l’enregistrement est trouvé par Whisper si on ne le donne pas. Renvoie un WAV à utiliser avec faire_parler_personnage (audio_path) ou monter_film.",
+      inputSchema: {
+        texte: z.string().min(1).max(1000).describe("Ce que la voix clonée doit dire."),
+        voix_reference: z
+          .string()
+          .describe("Enregistrement de la voix : chemin absolu, ou nom d’un fichier du dossier sons (ex. voix-alex-blague)."),
+        texte_reference: z.string().max(1000).optional().describe("Ce qui est dit dans l’enregistrement (sinon Whisper le trouve)."),
+        qualite: z.enum(["rapide", "qualite"]).default("rapide").describe("rapide = modèle 0.6B (léger) ; qualite = modèle 1.7B (meilleur, plus lent, ~8 Go de carte)."),
+        langue: z.string().optional().describe("fr par défaut (en, es, de, it, pt…)."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .wav à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        return videoContent((await clonerVoix(args as never)) as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
   );
 
   return server;

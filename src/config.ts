@@ -46,6 +46,8 @@ export const config = {
     ? process.env.WHISPER_APPAREIL!.trim()
     : "auto") as "auto" | "cuda" | "cpu",
   micro: process.env.MICRO?.trim() || "",
+  clonagePython: process.env.CLONAGE_PYTHON?.trim() || "python",
+  clonageModele: process.env.CLONAGE_MODELE?.trim() || "",
   inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,
@@ -81,6 +83,12 @@ export function configurationStatus() {
       appareil: config.whisperAppareil,
       micro: config.micro || "automatique (premier micro trouvé)",
       installation: "python -m pip install faster-whisper",
+    },
+    clonage_voix: {
+      moteur: "Qwen3-TTS (local, gratuit, Apache 2.0)",
+      python: config.clonagePython,
+      modele: config.clonageModele || "Qwen/Qwen3-TTS-12Hz-0.6B-Base (rapide) ou 1.7B (qualite)",
+      installation: "powershell -ExecutionPolicy Bypass -File scripts\\installer-clonage.ps1",
     },
     limite_media_mio: Math.floor(config.maxMediaBytes / 1024 / 1024),
   };

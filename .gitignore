@@ -14,3 +14,7 @@ _a_effacer/
 voix/
 images/
 sons/
+
+# Clonage de voix
+.venv-clonage/
+__pycache__/

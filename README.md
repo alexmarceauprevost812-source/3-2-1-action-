@@ -26,7 +26,7 @@
 **Option payante facultative :** fal.ai, si tu n’as pas de carte graphique (`VIDEO_BACKEND=fal`).
 **Exception pour l’instant :** `regarder_video` et `questionner_video` passent par Google Gemini et demandent une clé `GEMINI_API_KEY`. Une version locale est prévue.
 
-Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MIT), Whisper (MIT).
+Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MIT), Whisper (MIT), Qwen3-TTS (Apache 2.0).
 
 ## Outils exposés
 
@@ -43,6 +43,7 @@ Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MI
 | `transcrire` | Écoute un son ou une vidéo avec **Whisper** (local, gratuit) : texte, moment de chaque phrase, fichier `.srt`, et sous-titres incrustés si on veut. |
 | `enregistrer_voix` | Enregistre ta vraie voix au micro (décompte 3, 2, 1… action !), coupe les silences et la transcrit. |
 | `lister_micros` | Donne la liste des micros de l’ordinateur. |
+| `cloner_voix` | **Clone ta voix** à partir de 3 à 15 secondes d’enregistrement (Qwen3-TTS, local, gratuit), puis lui fait dire n’importe quel texte. Ta voix ou celle d’une personne qui a dit oui, seulement. |
 | `monter_film` | Colle plusieurs scènes bout à bout (même taille, même cadence) et place les répliques au bon moment, avec voix, hauteur, vitesse et volume au choix. |
 | `verifier_configuration` | Indique quels services sont configurés, sans révéler de clé. |
 
@@ -95,6 +96,23 @@ Les voix ne sont pas incluses dans le dépôt (`voix/` est ignoré par Git) : ch
    - « Mets des sous-titres sur ce film » → `transcrire` avec `sous_titres_sur_video: true`.
 
 Whisper essaie la carte graphique et passe au processeur si elle ne marche pas. Réglages dans `.env` : `WHISPER_MODELE` (`small` par défaut, `medium` ou `large-v3` plus précis), `WHISPER_LANGUE`, `WHISPER_APPAREIL`.
+
+## Cloner ta voix (gratuit, sur ton ordinateur)
+
+Avec `cloner_voix`, ton personnage parle **avec ta voix** sans que tu t’enregistres à chaque réplique. Le modèle est **Qwen3-TTS** (Alibaba, licence Apache 2.0) : il apprend une voix en quelques secondes et parle français.
+
+1. Installe-le une fois (environnement Python séparé, PyTorch pour RTX 50xx) :
+   `powershell -ExecutionPolicy Bypass -File scripts\installer-clonage.ps1`
+2. `npm run build`, puis redémarre Claude.
+3. Mets un enregistrement clair de ta voix (3 à 15 s, sans musique) dans `sons\`, par exemple `voix-alex-blague.wav`.
+4. Demande : « Clone ma voix avec voix-alex-blague et fais-lui dire : Joyeux Noël tout le monde ! »
+   → un `.wav` à mettre sur un personnage avec `faire_parler_personnage` (`audio_path`) ou `monter_film`.
+
+- Whisper trouve tout seul le texte de ton enregistrement : ça rend la voix plus ressemblante.
+- `qualite: "rapide"` (modèle 0.6B, léger) par défaut, `qualite: "qualite"` (1.7B, ~8 Go de carte) pour mieux.
+- Le premier essai télécharge le modèle (environ 2,5 Go en rapide, 4,5 Go en qualité).
+
+> ⚠️ Clone seulement **ta propre voix**, ou celle d’une personne qui t’a donné sa permission. Ne t’en sers jamais pour te faire passer pour quelqu’un.
 
 ## Installation
 

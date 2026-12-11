@@ -7,7 +7,7 @@ console.log(
     {
       mcpServers: {
         "3-2-1-action": {
-          command: "node",
+          command: process.execPath,
           args: [path.join(root, "dist", "index.js")],
         },
       },

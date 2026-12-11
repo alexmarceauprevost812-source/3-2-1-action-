@@ -49,9 +49,10 @@ export function racineProjet(): string {
  * Pas de « cwd » : l'outil trouve .env, workflows et voix à partir de son propre dossier,
  * et certaines IA refusent les réglages qu'elles ne connaissent pas.
  */
-export function entreeServeur(racine: string) {
+export function entreeServeur(racine: string, node: string = process.execPath) {
   return {
-    command: "node",
+    // Chemin complet de Node : certaines IA (ex. Kimi Work) ne trouvent pas « node » tout seul.
+    command: node,
     args: [path.join(racine, "dist", "index.js")],
   };
 }

@@ -31,7 +31,7 @@ describe("fusion JSON", () => {
     expect(apres.theme).toBe("noir");
     expect(apres.mcpServers.autre).toEqual({ command: "x" });
     expect(apres.mcpServers["3-2-1-action"]).toEqual({
-      command: "node",
+      command: process.execPath,
       args: [path.join(RACINE, "dist", "index.js")],
     });
   });
@@ -54,6 +54,7 @@ describe("fusion TOML (Codex)", () => {
     expect(apres.startsWith('model = "gpt"\n\n[mcp_servers.autre]\ncommand = "x"\n')).toBe(true);
     expect(apres).toContain('[mcp_servers."3-2-1-action"]');
     expect(apres).not.toContain("cwd");
+    expect(apres).toContain(`command = '${process.execPath}'`);
     expect(apres).toContain(`args = ['${path.join(RACINE, "dist", "index.js")}']`);
   });
 

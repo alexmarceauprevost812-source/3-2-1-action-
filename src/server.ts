@@ -91,6 +91,7 @@ function localInput(args: Record<string, unknown>) {
     negative_prompt: args.negative_prompt as string | undefined,
     output_path: args.output_path as string | undefined,
     format: args.format as "vertical" | "horizontal" | "carre" | undefined,
+    brouillon: Boolean(args.brouillon),
     fin:
       args.image_fin_path || args.image_fin_url
         ? { chemin: args.image_fin_path as string | undefined, url: args.image_fin_url as string | undefined }
@@ -254,6 +255,10 @@ export function createMcpServer(): McpServer {
           .enum(["vertical", "horizontal", "carre"])
           .default("vertical")
           .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
+        brouillon: z
+          .boolean()
+          .default(false)
+          .describe("IA locale : brouillon rapide (environ 30 s au lieu de 3 min) en petite taille, pour tester un mouvement avant de faire la vraie version."),
         output_path: z
           .string()
           .optional()
@@ -305,6 +310,10 @@ export function createMcpServer(): McpServer {
           .enum(["vertical", "horizontal", "carre"])
           .default("vertical")
           .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
+        brouillon: z
+          .boolean()
+          .default(false)
+          .describe("IA locale : brouillon rapide (environ 30 s au lieu de 3 min) en petite taille, pour tester un mouvement avant de faire la vraie version."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },

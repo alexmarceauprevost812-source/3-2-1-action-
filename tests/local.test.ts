@@ -62,7 +62,7 @@ beforeAll(async () => {
   const workflow = {
     "1": { class_type: "LoadImage", inputs: { image: "__IMAGE__" } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: "__PROMPT__" } },
-    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__", width: "__LARGEUR__", height: "__HAUTEUR__" } },
+    "3": { class_type: "Sampler", inputs: { seed: "__SEED__", length: "__FRAMES__", fps: "__FPS__", width: "__LARGEUR__", height: "__HAUTEUR__", steps: "__ETAPES__" } },
   };
   await writeFile(path.join(tmp, "wf.json"), JSON.stringify(workflow));
   const workflowFin = {
@@ -178,6 +178,27 @@ describe("moteur local (ComfyUI)", () => {
     expect(lastPrompt?.["3"].inputs.width).toBe(832);
     expect(lastPrompt?.["3"].inputs.height).toBe(480);
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
+  }, 20_000);
+
+  it("mode brouillon : petite taille et moins d’étapes", async () => {
+    const response = await client.callTool({
+      name: "animer_image",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "test brouillon", format: "carre", brouillon: true },
+    });
+    expect(response.isError).toBeFalsy();
+    expect(lastPrompt?.["3"].inputs.width).toBe(320);
+    expect(lastPrompt?.["3"].inputs.height).toBe(320);
+    expect(lastPrompt?.["3"].inputs.steps).toBe(10);
+    const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
+    expect(info.brouillon).toBe(true);
+
+    // Sans brouillon : pleine taille et 20 étapes.
+    await client.callTool({
+      name: "animer_image",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "test normal", format: "carre" },
+    });
+    expect(lastPrompt?.["3"].inputs.width).toBe(640);
+    expect(lastPrompt?.["3"].inputs.steps).toBe(20);
   }, 20_000);
 
   it("mode parallèle : lance, répond tout de suite, puis récupère la vidéo", async () => {

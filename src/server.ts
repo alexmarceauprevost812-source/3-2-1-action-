@@ -11,6 +11,7 @@ import { monterFilm } from "./montage.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage } from "./image.js";
+import { extraireImage } from "./extraire.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -187,6 +188,42 @@ export function createMcpServer(): McpServer {
                     description: "Image créée localement par 3-2-1-action",
                   },
                 ]
+              : []),
+          ],
+        };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "extraire_image",
+    {
+      title: "Sortir une image d’une vidéo",
+      description:
+        "Sort une image d’une vidéo, la dernière par défaut. Sert surtout à ENCHAÎNER les clips pour faire des scènes plus longues sans coupure : la dernière image du clip 1 devient l’image de départ (image_path) du clip 2 dans animer_image ou lancer_animation, avec le même format ; ensuite monter_film colle les clips. Gratuit, avec FFmpeg, rien à télécharger.",
+      inputSchema: {
+        video_path: z.string().describe("Chemin absolu de la vidéo .mp4."),
+        moment: z
+          .union([z.enum(["fin", "debut"]), z.number().min(0)])
+          .default("fin")
+          .describe("« fin » (dernière image), « debut », ou un moment en secondes."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif d’un nouveau fichier .png."),
+      },
+    },
+    async (args) => {
+      try {
+        const image = await extraireImage({
+          video_path: String(args.video_path),
+          moment: args.moment as "fin" | "debut" | number | undefined,
+          output_path: args.output_path as string | undefined,
+        });
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(image.info, null, 2) },
+            ...(config.imageDansChat
+              ? [{ type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType }]
               : []),
           ],
         };

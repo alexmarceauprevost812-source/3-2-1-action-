@@ -258,7 +258,7 @@ export function createMcpServer(): McpServer {
         brouillon: z
           .boolean()
           .default(false)
-          .describe("IA locale : brouillon rapide (environ 1 min au lieu de 3 min 30) en petite taille, pour tester un mouvement avant de faire la vraie version."),
+          .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
         output_path: z
           .string()
           .optional()
@@ -313,7 +313,7 @@ export function createMcpServer(): McpServer {
         brouillon: z
           .boolean()
           .default(false)
-          .describe("IA locale : brouillon rapide (environ 1 min au lieu de 3 min 30) en petite taille, pour tester un mouvement avant de faire la vraie version."),
+          .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },

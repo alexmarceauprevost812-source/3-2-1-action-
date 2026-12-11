@@ -81,7 +81,7 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 
 **Image de début + image de fin** : donne aussi `image_fin_path` à `animer_image` ou `lancer_animation`, et l’IA invente le mouvement entre les deux images. Pratique quand l’IA « oublie » de finir l’action (le chapeau qui doit vraiment tomber, le personnage qui doit vraiment se retourner). Les deux images doivent avoir le même cadrage. Ça utilise `workflows/animation-debut-fin.json` (voir `workflows/README.md`, section « Début + fin »).
 
-**Mode brouillon** : ajoute `brouillon: true` à `animer_image` ou `lancer_animation` pour un essai rapide (environ 1 minute au lieu de 3 min 30). La vidéo est petite (384 × 384 en carré) et moins détaillée, mais elle suffit pour voir si le mouvement est bon avant de lancer la vraie version.
+**Mode brouillon** : ajoute `brouillon: true` à `animer_image` ou `lancer_animation` pour un essai rapide (environ 1 min 15 au lieu de 3 min 30). La vidéo garde la vraie taille (sinon le modèle fait des taches), mais dure 3 secondes au plus et se calcule avec moins d’étapes : le mouvement va un peu plus vite, et ça suffit pour voir si l’action marche avant de lancer la vraie version.
 
 **Scènes longues, sans coupure** : une vidéo locale dure 15 secondes au plus. Pour aller plus loin, enchaîne les clips :
 1. anime l’image de départ (clip 1) ;

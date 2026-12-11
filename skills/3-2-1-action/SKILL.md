@@ -28,7 +28,7 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 
 ## Brouillon rapide
 
-Avant un clip important (une action précise, un film), propose un brouillon : `brouillon: true` donne une petite vidéo en environ 1 min au lieu de 3 min 30. Si le mouvement plaît, relance sans brouillon pour la vraie version.
+Avant un clip important (une action précise, un film), propose un brouillon : `brouillon: true` donne une vidéo de 3 s au plus, en pleine taille, en environ 1 min 15 au lieu de 3 min 30. Si le mouvement plaît, relance sans brouillon pour la vraie version.
 
 ## Scènes longues : enchaîner les clips
 

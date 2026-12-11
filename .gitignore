@@ -8,3 +8,13 @@ dist/
 coverage/
 .vitest/
 .plugin-scaffold/
+_a_effacer/
+
+# Fichiers perso et gros modèles : restent sur ton ordi, pas sur GitHub
+voix/
+images/
+sons/
+
+# Clonage de voix
+.venv-clonage/
+__pycache__/

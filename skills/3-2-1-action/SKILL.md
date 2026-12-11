@@ -17,7 +17,8 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 2. Transforme la demande en description précise du sujet, des actions, du mouvement de caméra, du rythme et de l’ambiance. Ne change pas l’intention de l’utilisateur.
 3. Appelle `animer_image` avec `image_path` ou `image_url`, jamais les deux. Utilise `duree: 5` sauf demande contraire.
 4. Si l’utilisateur demande un fichier local, fournis un `output_path` absolu se terminant par `.mp4` et qui n’existe pas déjà.
-5. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
+5. En mode local, la génération prend plusieurs minutes : préviens l’utilisateur. La vidéo revient dans la réponse de l’outil et une copie est gardée dans `Vidéos/3-2-1-action`. Si ComfyUI ne répond pas, demande à l’utilisateur de le lancer.
+6. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
 
 ## Regarder ou questionner une vidéo
 
@@ -26,9 +27,16 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 - Présente la chronologie et les incertitudes retournées. Ne transforme pas une hypothèse du modèle en fait observé.
 - L’outil envoie la vidéo au modèle multimodal ; il ne prétend pas créer une expérience humaine de cinéma.
 
+## Voix réelle et transcription (Whisper)
+
+- `enregistrer_voix` démarre l’enregistrement dès l’appel : dis d’abord à l’utilisateur de se préparer (bips 3, 2, 1 puis il parle). Choisis `secondes` un peu plus long que la réplique ; les silences sont coupés.
+- Vérifie la transcription renvoyée avec ce que l’utilisateur voulait dire avant de monter le film.
+- Pour sa vraie voix sur un personnage, utilise `monter_film` avec `repliques[].audio_path` et `hauteur` (1.3 lutin, 0.85 plus grave).
+- `transcrire` donne le début et la fin de chaque phrase : sers-t’en pour placer les répliques et la musique, ou pour incruster des sous-titres.
+
 ## Limites et sécurité
 
-- Les générations et analyses nécessitent les services externes configurés et peuvent entraîner des frais.
+- Le mode local (par défaut) est gratuit ; le mode fal.ai et l’analyse Gemini passent par des services externes et peuvent entraîner des frais.
 - Ne lis que les fichiers multimédias fournis ou explicitement choisis par l’utilisateur.
 - N’écrase jamais un fichier existant.
 - Si une clé manque, explique la configuration nécessaire et ne fabrique pas de résultat de démonstration.

@@ -1,0 +1,54 @@
+# Workflow pour l’IA locale (ComfyUI)
+
+3-2-1-action ne contient pas de modèle vidéo : il pilote **ComfyUI**, qui fait tourner le modèle sur ta carte graphique. Le lien entre les deux, c’est un fichier de workflow.
+
+## Préparer le fichier `animation-locale.json`
+
+1. Dans ComfyUI, ouvre un workflow **image-vers-vidéo** qui fonctionne déjà (par exemple un modèle LTX-Video ou Wan). Lance-le une fois à la main pour vérifier qu’il produit bien une vidéo.
+2. Remplace les valeurs par ces marqueurs, tels quels :
+
+| Marqueur | Où le mettre |
+| --- | --- |
+| `__IMAGE__` | Champ `image` du nœud **Load Image** |
+| `__PROMPT__` | Texte du prompt positif |
+| `__NEGATIVE__` | Texte du prompt négatif (facultatif) |
+| `__FRAMES__` | Nombre d’images / longueur (facultatif) |
+| `__FPS__` | Images par seconde (facultatif) |
+| `__SEED__` | Graine (facultatif) |
+| `__LARGEUR__` | Largeur de la vidéo, selon `format` (facultatif) |
+| `__HAUTEUR__` | Hauteur de la vidéo, selon `format` (facultatif) |
+
+3. Menu **Workflow → Export (API)**. Enregistre le fichier ici sous le nom `animation-locale.json`.
+4. Le workflow doit finir par un nœud qui **enregistre la vidéo** (MP4 de préférence).
+
+Vérifie ensuite avec l’outil `verifier_configuration`, puis demande une vidéo depuis le chat.
+
+## Carte graphique de 8 Go
+
+Garde une résolution modeste (environ 512 à 768 px de large) et 5 secondes. Si ComfyUI manque de mémoire, baisse d’abord la résolution, puis la durée.
+
+## Début + fin (`animation-debut-fin.json`)
+
+Ce workflow est le même que `animation-locale.json` (Wan 2.2 5B), mais il reçoit **deux images** : celle du début et celle de la fin. Il utilise le nœud communautaire **Wan22FirstLastFrameToVideoLatent** (stduhpf, licence GPL-3.0), à installer une seule fois :
+
+1. Dans ComfyUI, ouvre **Manager → Custom Nodes Manager**, cherche `Wan22FirstLastFrameToVideoLatent` et installe-le.
+   Sinon, dans le dossier `custom_nodes` de ComfyUI :
+   `git clone https://github.com/stduhpf/ComfyUI--Wan22FirstLastFrameToVideoLatent.git`
+2. Redémarre ComfyUI.
+3. C’est tout : aucun nouveau modèle à télécharger, il réutilise `wan2.2_ti2v_5B_fp16.safetensors`, `wan2.2_vae.safetensors` et `umt5_xxl_fp8_e4m3fn_scaled.safetensors`.
+
+Marqueur en plus : `__IMAGE_FIN__` (champ `image` du deuxième nœud **Load Image**). Pour utiliser un autre fichier, mets `COMFYUI_WORKFLOW_DEBUT_FIN` dans `.env`.
+
+## Personnage qui parle (`parler-talkinghead.json`)
+
+Utilisé par l’outil `faire_parler_personnage`. Il anime la tête et la bouche d’une image au rythme d’une voix, avec **talkinghead** (Ampixa, licence Apache 2.0) et ses nœuds ComfyUI (voidash/ComfyUI-talkinghead, Apache 2.0). Il est léger (environ 1 à 2 Go de mémoire vidéo).
+
+1. Dans le dossier `custom_nodes` de ComfyUI :
+   `git clone https://github.com/voidash/ComfyUI-talkinghead.git`
+2. Installe ses dépendances **avec le Python de ComfyUI** :
+   `<python de ComfyUI> -m pip install -r ComfyUI-talkinghead/requirements.txt`
+3. Redémarre ComfyUI. Au premier rendu, les poids (environ 170 Mo) sont téléchargés depuis Hugging Face.
+
+Conseils : une image avec un visage **de face**, les deux yeux et toute la bouche visibles, bouche fermée. Ça ne fonctionne pas sur un personnage sans visage (silhouette dans une capuche). Les vidéos sortent à 25 images par seconde.
+
+Marqueurs : `__IMAGE__`, `__AUDIO__`, `__EMOTION__`, `__MOUVEMENT__`, `__SEED__`.

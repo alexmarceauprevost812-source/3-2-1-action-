@@ -1,13 +1,25 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { animateImage, type AnimationInput } from "./animation.js";
-import { configurationStatus } from "./config.js";
+import { pathToFileURL } from "node:url";
+import { config, configurationStatus } from "./config.js";
+import { etatDemarrageAuto } from "./comfy-auto.js";
+import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
+import { faireParler, listerVoix } from "./voix.js";
+import { monterFilm } from "./montage.js";
+import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
+import { clonerVoix } from "./clonage.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
   image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
   image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
+};
+
+const imageFinSource = {
+  image_fin_path: z.string().optional().describe("Facultatif (IA locale) : image où la vidéo doit finir exactement. L’IA invente le mouvement entre l’image de début et celle-ci. Garde le même cadrage et le même format que l’image de début."),
+  image_fin_url: z.string().url().optional().describe("URL HTTPS publique de l’image de fin (facultatif, IA locale)."),
 };
 
 const videoSource = {
@@ -29,6 +41,79 @@ async function result(work: () => Promise<unknown>) {
   }
 }
 
+type SourceArgs = {
+  image_path?: string;
+  image_url?: string;
+  video_path?: string;
+  video_url?: string;
+};
+
+/** Les outils reçoivent image_path / video_path ; le code interne attend chemin / url. */
+function toMedia(args: SourceArgs) {
+  return {
+    chemin: args.image_path ?? args.video_path,
+    url: args.image_url ?? args.video_url,
+  };
+}
+
+type LocalVideo = Awaited<ReturnType<typeof animateImageLocal>>;
+
+/** Met la vidéo dans la réponse de l’outil, pour qu’elle revienne dans le chat. */
+function videoContent(video: LocalVideo) {
+  const content: Array<Record<string, unknown>> = [
+    { type: "text", text: JSON.stringify(video.info, null, 2) },
+  ];
+  const uri = pathToFileURL(video.savedPath).toString();
+  if (video.data.length <= config.inlineVideoMaxBytes) {
+    content.push({
+      type: "resource",
+      resource: { uri, mimeType: video.mimeType, blob: video.data.toString("base64") },
+    });
+  }
+  content.push({
+    type: "resource_link",
+    uri,
+    name: video.savedPath.split(/[\\/]/).pop(),
+    mimeType: video.mimeType,
+    description: "Fichier généré localement par 3-2-1-action",
+  });
+  return { content } as { content: never[] };
+}
+
+function localInput(args: Record<string, unknown>) {
+  return {
+    ...toMedia(args as SourceArgs),
+    prompt: String(args.prompt),
+    duree: Number(args.duree ?? 5),
+    negative_prompt: args.negative_prompt as string | undefined,
+    output_path: args.output_path as string | undefined,
+    format: args.format as "vertical" | "horizontal" | "carre" | undefined,
+    fin:
+      args.image_fin_path || args.image_fin_url
+        ? { chemin: args.image_fin_path as string | undefined, url: args.image_fin_url as string | undefined }
+        : undefined,
+  };
+}
+
+async function animate(args: Record<string, unknown>) {
+  const media = toMedia(args as SourceArgs);
+  if (config.videoBackend === "fal") {
+    if (args.image_fin_path || args.image_fin_url) {
+      return {
+        isError: true,
+        content: [{ type: "text" as const, text: "L’image de fin fonctionne seulement avec l’IA locale (VIDEO_BACKEND=local)." }],
+      };
+    }
+    return result(() => animateImage({ ...(args as AnimationInput), ...media }));
+  }
+  try {
+    const video = await animateImageLocal(localInput(args));
+    return videoContent(video);
+  } catch (error) {
+    return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+  }
+}
+
 export function createMcpServer(): McpServer {
   const server = new McpServer({
     name: "3-2-1-action",
@@ -44,7 +129,17 @@ export function createMcpServer(): McpServer {
     },
     async () => ({
       content: [
-        { type: "text" as const, text: JSON.stringify(configurationStatus(), null, 2) },
+        {
+          type: "text" as const,
+          text: JSON.stringify(
+            {
+              ...configurationStatus(),
+              demarrage_auto_comfyui: config.videoBackend === "local" ? etatDemarrageAuto() : { actif: false },
+            },
+            null,
+            2,
+          ),
+        },
       ],
     }),
   );
@@ -53,25 +148,30 @@ export function createMcpServer(): McpServer {
     "animer_image",
     {
       description:
-        "Crée une vraie vidéo fluide à partir d’une image et d’une description de mouvement. Fournis image_path OU image_url. Le clip dure 5 secondes par défaut.",
+        "Crée une vraie vidéo fluide à partir d’une image et d’une description de mouvement. Par défaut, la vidéo est calculée gratuitement par l’IA locale (ComfyUI) sur la carte graphique de l’utilisateur, puis renvoyée dans la réponse. Fournis image_path OU image_url. Ajoute image_fin_path pour imposer l’image finale (ex. : le chapeau par terre). Le clip dure 5 secondes par défaut.",
       inputSchema: {
         ...imageSource,
+        ...imageFinSource,
         prompt: z
           .string()
           .min(3)
           .max(4000)
           .describe("Décris les actions, le mouvement de caméra, le rythme et l’ambiance."),
         duree: z.number().int().min(3).max(15).default(5),
-        audio: z.boolean().default(false),
+        audio: z.boolean().default(false).describe("Mode fal.ai seulement."),
         negative_prompt: z.string().max(1000).optional(),
-        cfg_scale: z.number().min(0).max(1).default(0.5),
+        cfg_scale: z.number().min(0).max(1).default(0.5).describe("Mode fal.ai seulement."),
+        format: z
+          .enum(["vertical", "horizontal", "carre"])
+          .default("vertical")
+          .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
         output_path: z
           .string()
           .optional()
           .describe("Chemin absolu facultatif d’un nouveau fichier .mp4 à créer."),
       },
     },
-    async (args) => result(() => animateImage(args as AnimationInput)),
+    async (args) => animate(args),
   );
 
   server.registerTool(
@@ -81,7 +181,8 @@ export function createMcpServer(): McpServer {
         "Analyse la vidéo complète et son audio : résumé, chronologie, mouvements, scènes, sons et incertitudes. Fournis video_path OU video_url.",
       inputSchema: videoSource,
     },
-    async (args) => result(() => analyzeVideo(args as VideoAnalysisInput)),
+    async (args) =>
+      result(() => analyzeVideo({ ...(args as VideoAnalysisInput), ...toMedia(args) })),
   );
 
   server.registerTool(
@@ -94,7 +195,256 @@ export function createMcpServer(): McpServer {
         question: z.string().min(3).max(4000),
       },
     },
-    async (args) => result(() => analyzeVideo(args as VideoAnalysisInput)),
+    async (args) =>
+      result(() => analyzeVideo({ ...(args as VideoAnalysisInput), ...toMedia(args) })),
+  );
+
+  server.registerTool(
+    "lancer_animation",
+    {
+      title: "Lancer une animation en arrière-plan",
+      description:
+        "Mode parallèle (IA locale) : lance la vidéo et répond tout de suite avec un numéro, sans attendre la fin. À utiliser pour les clips de 4 secondes et plus, ou pour lancer plusieurs vidéos à la suite. Récupère ensuite la vidéo avec recuperer_video.",
+      inputSchema: {
+        image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
+        image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
+        ...imageFinSource,
+        prompt: z.string().min(3).max(4000).describe("Décris les actions, le mouvement et l’ambiance."),
+        duree: z.number().int().min(3).max(15).default(5),
+        negative_prompt: z.string().max(1000).optional(),
+        format: z
+          .enum(["vertical", "horizontal", "carre"])
+          .default("vertical")
+          .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
+      },
+    },
+    async (args) => result(() => startAnimationLocal(localInput(args))),
+  );
+
+  server.registerTool(
+    "recuperer_video",
+    {
+      title: "Récupérer une vidéo lancée",
+      description:
+        "Va chercher une vidéo lancée avec lancer_animation. Attend au plus `attente_secondes` (100 max). Si elle est prête, la vidéo revient dans la réponse ; sinon, redemande plus tard.",
+      inputSchema: {
+        numero: z.string().describe("Le numéro donné par lancer_animation."),
+        attente_secondes: z.number().int().min(0).max(100).default(60),
+      },
+    },
+    async (args) => {
+      try {
+        const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 60));
+        if (out.pret) return videoContent(out.video);
+        return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "faire_parler",
+    {
+      title: "Faire parler (voix locale)",
+      description:
+        "Lit une phrase à voix haute avec une voix française locale et gratuite (Piper). Si video_path est donné, colle la voix sur la vidéo à partir de debut_secondes et renvoie la vidéo avec le son ; sinon, renvoie un fichier audio WAV.",
+      inputSchema: {
+        texte: z.string().min(1).max(1000).describe("La phrase à dire."),
+        voix: z.string().optional().describe("Nom court de la voix (ex. siwis, tom, gilles, upmc). Voir lister_voix."),
+        locuteur: z.number().int().min(0).max(20).optional().describe("Numéro du locuteur pour les voix à plusieurs personnes (ex. upmc : 0 ou 1)."),
+        video_path: z.string().optional().describe("Chemin absolu d’une vidéo .mp4 sur laquelle coller la voix."),
+        debut_secondes: z.number().min(0).max(60).default(0).describe("Moment où la voix commence dans la vidéo."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du fichier à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        const out = await faireParler(args as never);
+        return videoContent(out as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "faire_parler_personnage",
+    {
+      title: "Faire parler un personnage (bouche qui bouge)",
+      description:
+        "IA locale (talkinghead dans ComfyUI) : anime la tête et la bouche d’un personnage à partir d’UNE image et d’une voix. Donne audio_path (ta vraie voix, un WAV) OU texte (lu par une voix Piper). L’image doit montrer un visage de face, bouche visible ; ça ne marche pas sur un personnage sans visage. Répond tout de suite avec un numéro : récupère la vidéo avec recuperer_video.",
+      inputSchema: {
+        ...imageSource,
+        audio_path: z.string().optional().describe("Chemin absolu d’un son (WAV, MP3…) : la voix que le personnage dit."),
+        texte: z.string().min(1).max(1000).optional().describe("Ou un texte, lu d’abord par une voix Piper."),
+        voix: z.string().optional().describe("Voix Piper pour texte (ex. siwis, tom). Voir lister_voix."),
+        locuteur: z.number().int().min(0).max(20).optional(),
+        emotion: z
+          .enum(["default", "neutral", "happy", "sad", "angry", "surprise", "fear", "disgust", "contempt"])
+          .default("default")
+          .describe("Expression du visage pendant qu’il parle."),
+        mouvement_tete: z.number().min(0).max(3).default(1).describe("0 = tête immobile, 1 = normal, plus = plus animé."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
+      },
+    },
+    async (args) =>
+      result(() =>
+        startParoleLocal({
+          ...toMedia(args as SourceArgs),
+          audio_path: args.audio_path as string | undefined,
+          texte: args.texte as string | undefined,
+          voix: args.voix as string | undefined,
+          locuteur: args.locuteur as number | undefined,
+          emotion: args.emotion as string | undefined,
+          mouvement_tete: args.mouvement_tete as number | undefined,
+          output_path: args.output_path as string | undefined,
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "lister_voix",
+    {
+      title: "Lister les voix installées",
+      description: "Donne la liste des voix Piper installées, à utiliser avec faire_parler (paramètre voix).",
+      inputSchema: {},
+    },
+    async () => result(() => listerVoix()),
+  );
+
+  server.registerTool(
+    "monter_film",
+    {
+      title: "Monter le film",
+      description:
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse.",
+      inputSchema: {
+        scenes: z
+          .array(
+            z.object({
+              video_path: z.string().describe("Chemin absolu de la scène .mp4."),
+              garder_secondes: z.number().positive().optional().describe("Garder seulement le début de la scène (en secondes)."),
+              figer_fin_secondes: z.number().min(0).max(10).optional().describe("Figer la dernière image N secondes."),
+            }),
+          )
+          .min(1)
+          .max(40),
+        repliques: z
+          .array(
+            z.object({
+              texte: z.string().max(1000).optional(),
+              audio_path: z.string().optional(),
+              voix: z.string().optional().describe("siwis, tom, gilles, upmc… (voir lister_voix)"),
+              locuteur: z.number().int().min(0).max(20).optional(),
+              debut_secondes: z.number().min(0).describe("Moment où la réplique commence dans le film."),
+              hauteur: z.number().min(0.5).max(2).optional().describe("1 normal, 1.2 plus aigu, 0.85 plus grave."),
+              vitesse: z.number().min(0.5).max(2).optional().describe("1 normal, 1.3 plus rapide."),
+              volume: z.number().min(0).max(3).optional(),
+            }),
+          )
+          .max(60)
+          .optional(),
+        largeur: z.number().int().min(128).max(1920).optional(),
+        hauteur_video: z.number().int().min(128).max(1920).optional(),
+        images_par_seconde: z.number().int().min(8).max(60).optional(),
+        output_path: z.string().optional(),
+      },
+    },
+    async (args) => {
+      try {
+        return videoContent((await monterFilm(args as never)) as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "transcrire",
+    {
+      title: "Transcrire (Whisper local)",
+      description:
+        "Écoute un son ou une vidéo avec Whisper, sur l’ordinateur et gratuitement, et renvoie le texte avec le début et la fin de chaque phrase (en secondes). Garde aussi un fichier de sous-titres .srt. Avec sous_titres_sur_video, renvoie la vidéo avec les sous-titres incrustés.",
+      inputSchema: {
+        fichier_path: z.string().describe("Chemin absolu du son (.wav, .mp3, .flac…) ou de la vidéo (.mp4…)."),
+        langue: z.string().optional().describe("Code de langue (fr par défaut, ou « auto »)."),
+        modele: z.enum(["tiny", "base", "small", "medium", "large-v3"]).optional().describe("Plus gros = plus précis mais plus lent. small par défaut."),
+        mots: z.boolean().optional().describe("Donne aussi le moment de chaque mot."),
+        sous_titres_sur_video: z.boolean().optional().describe("Incruste les sous-titres dans la vidéo et la renvoie."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif de la vidéo sous-titrée."),
+      },
+    },
+    async (args) => {
+      try {
+        const out = await transcrire(args as never);
+        if ("data" in out) return videoContent(out as never);
+        return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "enregistrer_voix",
+    {
+      title: "Enregistrer ma voix (micro)",
+      description:
+        "Enregistre la vraie voix de l’utilisateur au micro de l’ordinateur. L’enregistrement commence dès l’appel : préviens l’utilisateur avant. Un décompte de bips (3, 2, 1, action !) annonce le départ. Coupe les silences du début et de la fin, puis transcrit avec Whisper. Le fichier WAV peut ensuite servir dans monter_film (repliques[].audio_path, avec hauteur pour changer la voix).",
+      inputSchema: {
+        secondes: z.number().min(1).max(60).describe("Durée maximale de l’enregistrement."),
+        micro: z.string().optional().describe("Nom exact du micro (voir lister_micros). Vide = micro par défaut."),
+        decompte: z.boolean().optional().describe("Bips 3, 2, 1 avant de commencer (oui par défaut)."),
+        couper_silences: z.boolean().optional().describe("Enlève le silence au début et à la fin (oui par défaut)."),
+        transcrire: z.boolean().optional().describe("Transcrit la voix avec Whisper (oui par défaut)."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .wav à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        return videoContent((await enregistrerVoix(args as never)) as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "lister_micros",
+    {
+      title: "Lister les micros",
+      description: "Donne la liste des micros de l’ordinateur, à utiliser avec enregistrer_voix (paramètre micro).",
+      inputSchema: {},
+    },
+    async () => result(() => listerMicros()),
+  );
+
+  server.registerTool(
+    "cloner_voix",
+    {
+      title: "Cloner une voix (Qwen3-TTS local)",
+      description:
+        "Apprend une voix à partir d’un enregistrement de 3 à 15 secondes (voix_reference), puis lui fait dire n’importe quel texte. Gratuit, sur l’ordinateur (Qwen3-TTS, licence Apache 2.0). Seulement avec la voix de l’utilisateur ou d’une personne qui a donné sa permission. Le texte de l’enregistrement est trouvé par Whisper si on ne le donne pas. Renvoie un WAV à utiliser avec faire_parler_personnage (audio_path) ou monter_film.",
+      inputSchema: {
+        texte: z.string().min(1).max(1000).describe("Ce que la voix clonée doit dire."),
+        voix_reference: z
+          .string()
+          .describe("Enregistrement de la voix : chemin absolu, ou nom d’un fichier du dossier sons (ex. voix-alex-blague)."),
+        texte_reference: z.string().max(1000).optional().describe("Ce qui est dit dans l’enregistrement (sinon Whisper le trouve)."),
+        qualite: z.enum(["rapide", "qualite"]).default("rapide").describe("rapide = modèle 0.6B (léger) ; qualite = modèle 1.7B (meilleur, plus lent, ~8 Go de carte)."),
+        langue: z.string().optional().describe("fr par défaut (en, es, de, it, pt…)."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .wav à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        return videoContent((await clonerVoix(args as never)) as never);
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
   );
 
   return server;

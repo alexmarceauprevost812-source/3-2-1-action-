@@ -35,7 +35,7 @@ Si Node.js ou Git manquent, **demande la permission**, puis installe-les (sur Wi
 
 ```powershell
 cd $HOME
-git clone --branch mode-local https://github.com/alexmarceauprevost812-source/3-2-1-action-.git
+git clone https://github.com/alexmarceauprevost812-source/3-2-1-action-.git
 cd 3-2-1-action-
 ```
 

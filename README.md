@@ -33,10 +33,10 @@ Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MI
 Colle cette phrase dans une IA qui a accès à ton ordinateur (Claude, l’app Kimi, ChatGPT Codex, Cursor…) :
 
 ```text
-Installe l’outil 3-2-1-action en suivant https://github.com/alexmarceauprevost812-source/3-2-1-action-/blob/mode-local/INSTALL-IA.md
+Installe l’outil 3-2-1-action en suivant https://github.com/alexmarceauprevost812-source/3-2-1-action-/blob/main/INSTALL-IA.md
 ```
 
-L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la permission avant chaque étape** : téléchargement, installation, modèles, configuration. Rien n’est changé sans ton « oui ».
+L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la permission avant chaque étape** : téléchargement, installation, modèles, configuration. Rien n’est changé sans ton « oui ». Tu préfères le faire toi-même ? Voir le [kit d’installation](#-kit-dinstallation).
 
 ## Outils exposés
 
@@ -130,30 +130,104 @@ Avec `cloner_voix`, ton personnage parle **avec ta voix** sans que tu t’enregi
 
 > ⚠️ Clone seulement **ta propre voix**, ou celle d’une personne qui t’a donné sa permission. Ne t’en sers jamais pour te faire passer pour quelqu’un.
 
-## Installation
+## 🧰 Kit d’installation
 
-Prérequis : Node.js 20.19 ou plus récent.
+### Ce qu’il faut
 
-```bash
+| | |
+| --- | --- |
+| Système | Windows 11 (testé), macOS et Linux pour la voix et le montage |
+| Carte graphique | NVIDIA, 8 Go de mémoire vidéo ou plus (testé sur une RTX 5060) |
+| Espace disque | environ 25 Go (ComfyUI + modèles) |
+| Logiciels | [Node.js](https://nodejs.org) 20.19 ou plus, [Git](https://git-scm.com), [Comfy Desktop](https://www.comfy.org/download) |
+| Une IA compatible MCP | Claude (application de bureau), Kimi, ChatGPT Codex ou Cursor |
+
+### Option 1 — Ton IA l’installe pour toi
+
+Colle cette phrase dans une IA qui a accès à ton ordinateur :
+
+```text
+Installe l’outil 3-2-1-action en suivant https://github.com/alexmarceauprevost812-source/3-2-1-action-/blob/main/INSTALL-IA.md
+```
+
+Elle te demande la permission avant chaque étape.
+
+### Option 2 — À la main, en 5 étapes
+
+Dans PowerShell :
+
+**1. Télécharger l’outil**
+```powershell
+cd $HOME
 git clone https://github.com/alexmarceauprevost812-source/3-2-1-action-.git
 cd 3-2-1-action-
+```
+
+**2. Installer et compiler**
+```powershell
 npm ci
 npm run build
 ```
 
-Copie ensuite `.env.example` vers `.env` et renseigne les clés dans ton environnement local. Ne publie jamais ce fichier `.env`.
+**3. Créer les réglages** (mode local gratuit par défaut, aucune clé à mettre)
+```powershell
+Copy-Item .env.example .env
+```
+
+**4. Installer le moteur vidéo** : installe [Comfy Desktop](https://www.comfy.org/download), puis ouvre `workflows/animation-locale.json` dedans une fois pour qu’il télécharge les modèles manquants (Wan 2.2 5B). Pour faire parler les personnages, suis la section « Personnage qui parle » de [`workflows/README.md`](workflows/README.md). Tu n’auras plus besoin d’ouvrir Comfy Desktop ensuite : l’outil le démarre tout seul.
+
+**5. Brancher tes IA**
+```powershell
+npm run installer
+```
+Il trouve tes IA et demande « oui / non » pour chacune (voir [Connexion aux IA](#connexion-aux-ia)). Redémarre ensuite les IA branchées.
+
+**Vérifier :** demande à ton IA *« Vérifie la configuration de 3-2-1-action »*. Tu dois voir `"moteur_video": "local"` et `"demarrage_auto_comfyui": { "actif": true }`.
+
+### Options (gratuites, sur ton ordinateur)
+
+| Pour… | Commande |
+| --- | --- |
+| Les voix et le montage (Piper + FFmpeg) | voir [Voix et montage](#voix-et-montage-gratuit-sur-ton-ordinateur) |
+| Transcrire ta voix et les sous-titres (Whisper) | `python -m pip install faster-whisper` |
+| Cloner ta voix (Qwen3-TTS) | `powershell -ExecutionPolicy Bypass -File scripts\installer-clonage.ps1` |
+
+### Mettre à jour
+
+```powershell
+cd $HOME\3-2-1-action-
+git pull
+npm ci
+npm run build
+```
+
+Puis arrête l’ancienne version de l’outil : ton IA la relance toute seule avec le nouveau code (sinon, redémarre l’IA).
+```powershell
+Get-CimInstance Win32_Process -Filter "name='node.exe'" | Where-Object CommandLine -like '*3-2-1-action*' | ForEach-Object { Stop-Process -Id $_.ProcessId }
+```
+
+> Fermer la fenêtre de l’IA ne suffit pas toujours : certaines applications gardent l’outil ouvert en arrière-plan.
+
+### Désinstaller
+
+`npm run installer` a gardé une copie de chaque fichier modifié (`.sauvegarde-<date>`) : remets-la à la place, ou enlève l’entrée `3-2-1-action` de la configuration MCP de ton IA, puis supprime le dossier `3-2-1-action-`.
+
+### Réglages (`.env`)
+
+Ne publie jamais ton fichier `.env`.
 
 - `VIDEO_BACKEND` : `local` (gratuit, par défaut) ou `fal` (payant).
 - `COMFYUI_URL`, `COMFYUI_WORKFLOW` : adresse de ComfyUI et workflow exporté.
-- `FAL_KEY` : animation image-vers-vidéo avec fal.ai (mode `fal` seulement).
-- `GEMINI_API_KEY` : analyse vidéo et audio avec Google Gemini.
-- `FAL_VIDEO_MODEL` et `GEMINI_VIDEO_MODEL` : modèles remplaçables sans modifier le code.
+- `COMFYUI_DEMARRAGE_AUTO`, `COMFYUI_ARRET_INACTIF_MIN`, `COMFYUI_DEMARRAGE_MAX_S` : démarrage automatique de ComfyUI (voir [Mode local gratuit](#mode-local-gratuit-par-défaut)).
+- `COMFYUI_PYTHON`, `COMFYUI_MAIN`, `COMFYUI_ARGS` : pour une installation de ComfyUI autre que Comfy Desktop.
 - `COMFYUI_DOSSIER_ENTREE` : dossier `input` de ComfyUI, pour effacer l’image envoyée après chaque vidéo (facultatif).
 - `SORTIE_VIDEOS` : dossier où les vidéos et les films sont gardés (par défaut `Vidéos/3-2-1-action`).
 - `PIPER_PYTHON`, `PIPER_VOIX` : Python qui a Piper, et voix par défaut.
 - `FFMPEG` : chemin de FFmpeg si la commande `ffmpeg` n’est pas trouvée.
+- `FAL_KEY`, `FAL_VIDEO_MODEL` : animation payante avec fal.ai (mode `fal` seulement).
+- `GEMINI_API_KEY`, `GEMINI_VIDEO_MODEL` : analyse vidéo et audio avec Google Gemini.
 
-Ces services externes peuvent entraîner des frais. Sans clé, l’outil le signale et ne fabrique pas de faux résultat.
+Les services payants sont facultatifs. Sans clé, l’outil le dit et ne fabrique jamais de faux résultat.
 
 ## Connexion aux IA
 

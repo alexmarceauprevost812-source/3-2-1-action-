@@ -57,7 +57,7 @@ function toMedia(args: SourceArgs) {
   };
 }
 
-type LocalVideo = Awaited<ReturnType<typeof animateImageLocal>>;
+type LocalVideo = Extract<Awaited<ReturnType<typeof animateImageLocal>>, { pret: true }>["video"];
 
 /** Met la vidéo dans la réponse de l’outil, pour qu’elle revienne dans le chat. */
 function videoContent(video: LocalVideo) {
@@ -109,8 +109,10 @@ async function animate(args: Record<string, unknown>) {
     return result(() => animateImage({ ...(args as AnimationInput), ...media }));
   }
   try {
-    const video = await animateImageLocal(localInput(args));
-    return videoContent(video);
+    const out = await animateImageLocal(localInput(args));
+    if (out.pret) return videoContent(out.video);
+    // Trop long : on répond avec le numéro de suivi plutôt que de faire attendre l’IA.
+    return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
   }
@@ -198,7 +200,7 @@ export function createMcpServer(): McpServer {
     "animer_image",
     {
       description:
-        "Crée une vraie vidéo fluide à partir d’une image et d’une description de mouvement. Par défaut, la vidéo est calculée gratuitement par l’IA locale (ComfyUI) sur la carte graphique de l’utilisateur, puis renvoyée dans la réponse. Fournis image_path OU image_url. Ajoute image_fin_path pour imposer l’image finale (ex. : le chapeau par terre). Le clip dure 5 secondes par défaut.",
+        "Crée une vraie vidéo fluide à partir d’une image et d’une description de mouvement. Par défaut, la vidéo est calculée gratuitement par l’IA locale (ComfyUI) sur la carte graphique de l’utilisateur, puis renvoyée dans la réponse. Fournis image_path OU image_url. Ajoute image_fin_path pour imposer l’image finale (ex. : le chapeau par terre). Le clip dure 5 secondes par défaut. Si le calcul dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro (attente_secondes=100) jusqu’à ce que la vidéo soit prête, sans relancer animer_image.",
       inputSchema: {
         ...imageSource,
         ...imageFinSource,

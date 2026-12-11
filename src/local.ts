@@ -437,8 +437,25 @@ async function cleanupWhenDone(job: LocalJob) {
   await cleanupUpload(job);
 }
 
-/** Mode direct : lance et attend la fin (pratique pour les clips courts). */
+/**
+ * Mode direct : lance et attend la fin. Si la vidéo prend plus de ANIMER_ATTENTE_MAX_S secondes
+ * (50 par défaut), répond avec un numéro de suivi au lieu de bloquer : certaines IA (Kimi)
+ * abandonnent un outil qui ne répond pas après environ une minute.
+ */
 export async function animateImageLocal(input: LocalAnimationInput) {
+  const attenteMax = config.animerAttenteMaxS;
+  if (attenteMax > 0) {
+    const lance = await registerJob(await submitLocal(input));
+    const out = await fetchAnimationLocal(lance.numero, attenteMax, Number.POSITIVE_INFINITY);
+    if (out.pret) return out;
+    return {
+      pret: false as const,
+      info: {
+        ...out.info,
+        message: `La vidéo est plus longue à calculer que ${Math.round(attenteMax)} secondes : elle continue en arrière-plan. ${out.info.message}`,
+      },
+    };
+  }
   const job = await submitLocal(input);
   let file: OutputFile;
   try {
@@ -452,7 +469,7 @@ export async function animateImageLocal(input: LocalAnimationInput) {
     throw error;
   }
   await cleanupUpload(job);
-  return finishLocal(job, file);
+  return { pret: true as const, video: await finishLocal(job, file) };
 }
 
 export type ParoleInput = MediaInput & {
@@ -632,14 +649,14 @@ async function registerJob(job: LocalJob, estimationSecondes?: number) {
 }
 
 /** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
-export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) {
+export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, plafondSecondes = 100) {
   const job = await retrouverTache(numero);
   if (!job) {
     throw new ToolError(
       `Aucune vidéo numéro ${numero} : elle a déjà été récupérée, ou elle est trop vieille. Regarde dans ${config.outputDir}.`,
     );
   }
-  const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, 100)) * 1000;
+  const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, plafondSecondes)) * 1000;
   for (;;) {
     let file: OutputFile | null;
     try {

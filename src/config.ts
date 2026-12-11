@@ -35,6 +35,8 @@ export const config = {
     process.env.COMFYUI_WORKFLOW_IMAGE?.trim() || "workflows/image-zimage-turbo.json",
   ),
   comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
+  /** animer_image attend la vidéo au plus ce temps ; ensuite il répond avec un numéro de suivi (0 = attendre jusqu'à la fin). */
+  animerAttenteMaxS: Math.max(0, Number.parseFloat(process.env.ANIMER_ATTENTE_MAX_S || "50") || 0),
   comfyPollMs: Number.parseInt(process.env.COMFYUI_POLL_MS || "2000", 10),
   localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
   outputDir:

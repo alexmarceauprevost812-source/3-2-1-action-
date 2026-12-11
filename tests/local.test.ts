@@ -186,9 +186,9 @@ describe("moteur local (ComfyUI)", () => {
       arguments: { image_path: path.join(tmp, "main.png"), prompt: "test brouillon", format: "carre", brouillon: true },
     });
     expect(response.isError).toBeFalsy();
-    expect(lastPrompt?.["3"].inputs.width).toBe(320);
-    expect(lastPrompt?.["3"].inputs.height).toBe(320);
-    expect(lastPrompt?.["3"].inputs.steps).toBe(10);
+    expect(lastPrompt?.["3"].inputs.width).toBe(384);
+    expect(lastPrompt?.["3"].inputs.height).toBe(384);
+    expect(lastPrompt?.["3"].inputs.steps).toBe(14);
     const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
     expect(info.brouillon).toBe(true);
 

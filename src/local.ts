@@ -46,14 +46,17 @@ export const TAILLES: Record<FormatVideo, { largeur: number; hauteur: number }> 
   carre: { largeur: 640, hauteur: 640 },
 };
 
-/** Mode brouillon : environ 4 fois moins de pixels et 2 fois moins d’étapes (environ 6 à 8 fois plus rapide). */
+/**
+ * Mode brouillon : environ 3 fois moins de pixels et 14 étapes au lieu de 20 (environ 4 fois plus rapide).
+ * Avec 320×320 et 10 étapes, l'image devenait trop floue et tachée pour bien juger le mouvement.
+ */
 export const TAILLES_BROUILLON: Record<FormatVideo, { largeur: number; hauteur: number }> = {
-  vertical: { largeur: 256, hauteur: 448 },
-  horizontal: { largeur: 448, hauteur: 256 },
-  carre: { largeur: 320, hauteur: 320 },
+  vertical: { largeur: 288, hauteur: 512 },
+  horizontal: { largeur: 512, hauteur: 288 },
+  carre: { largeur: 384, hauteur: 384 },
 };
 export const ETAPES = 20;
-export const ETAPES_BROUILLON = 10;
+export const ETAPES_BROUILLON = 14;
 
 /** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
 const DEFAULT_NEGATIVE =
@@ -648,7 +651,7 @@ function prochaineAction(numero: string) {
 async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
-  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 6 : 1));
+  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 4 : 1));
   jobs.set(numero, job);
   await noterTache(numero, job);
   void cleanupWhenDone(job);
@@ -700,7 +703,7 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, 
     await wait(config.comfyPollMs);
   }
   const ecoule = Math.round((Date.now() - job.started) / 1000);
-  const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 6 : 1));
+  const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 4 : 1));
   const position = await positionFile(job.promptId);
   return {
     pret: false as const,

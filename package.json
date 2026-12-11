@@ -15,7 +15,8 @@
     "mcp:http": "node dist/http.js",
     "config:mcp": "node scripts/print-mcp-config.mjs",
     "test": "vitest run",
-    "check": "npm run build && npm test"
+    "check": "npm run build && npm test",
+    "installer": "node dist/installer.js"
   },
   "dependencies": {
     "@fal-ai/client": "^1.11.0",

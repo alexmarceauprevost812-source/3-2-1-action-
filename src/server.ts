@@ -3,6 +3,7 @@ import { z } from "zod";
 import { animateImage, type AnimationInput } from "./animation.js";
 import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
+import { etatDemarrageAuto } from "./comfy-auto.js";
 import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
@@ -128,7 +129,17 @@ export function createMcpServer(): McpServer {
     },
     async () => ({
       content: [
-        { type: "text" as const, text: JSON.stringify(configurationStatus(), null, 2) },
+        {
+          type: "text" as const,
+          text: JSON.stringify(
+            {
+              ...configurationStatus(),
+              demarrage_auto_comfyui: config.videoBackend === "local" ? etatDemarrageAuto() : { actif: false },
+            },
+            null,
+            2,
+          ),
+        },
       ],
     }),
   );

@@ -49,11 +49,26 @@ export function racineProjet(): string {
  * Pas de « cwd » : l'outil trouve .env, workflows et voix à partir de son propre dossier,
  * et certaines IA refusent les réglages qu'elles ne connaissent pas.
  */
-export function entreeServeur(racine: string, node: string = process.execPath) {
+/** IA qui refusent une image ou une vidéo dans la réponse d'un outil (« invalid request »). */
+const IA_SANS_MEDIA_DANS_CHAT = new Set(["kimi", "kimi-work"]);
+
+export function entreeServeur(
+  racine: string,
+  node: string = process.execPath,
+  idIA?: string,
+  maison: string = os.homedir(),
+) {
+  // Dossier de sortie écrit en entier : certaines IA lancent l'outil avec un autre dossier personnel.
+  const env: Record<string, string> = { SORTIE_VIDEOS: path.join(maison, "Videos", "3-2-1-action") };
+  if (idIA && IA_SANS_MEDIA_DANS_CHAT.has(idIA)) {
+    env.IMAGE_DANS_CHAT = "non";
+    env.VIDEO_DANS_CHAT_MAX_MB = "0";
+  }
   return {
     // Chemin complet de Node : certaines IA (ex. Kimi Work) ne trouvent pas « node » tout seul.
     command: node,
     args: [path.join(racine, "dist", "index.js")],
+    env,
   };
 }
 
@@ -174,13 +189,13 @@ function lireJson(texte: string): ConfigJson {
 }
 
 /** Ajoute (ou remplace) 3-2-1-action en gardant tous les autres serveurs. */
-export function fusionnerJson(texte: string, racine: string): string {
+export function fusionnerJson(texte: string, racine: string, idIA?: string): string {
   const config = lireJson(texte);
   const serveurs =
     config.mcpServers && typeof config.mcpServers === "object" && !Array.isArray(config.mcpServers)
       ? config.mcpServers
       : {};
-  config.mcpServers = { ...serveurs, [NOM_SERVEUR]: entreeServeur(racine) };
+  config.mcpServers = { ...serveurs, [NOM_SERVEUR]: entreeServeur(racine, undefined, idIA) };
   return JSON.stringify(config, null, 2) + "\n";
 }
 
@@ -205,12 +220,16 @@ function chaineToml(valeur: string): string {
   return JSON.stringify(valeur);
 }
 
-export function fusionnerToml(texte: string, racine: string): string {
-  const e = entreeServeur(racine);
+export function fusionnerToml(texte: string, racine: string, idIA?: string): string {
+  const e = entreeServeur(racine, undefined, idIA);
+  const envToml = Object.entries(e.env)
+    .map(([k, v]) => `${k} = ${chaineToml(v)}`)
+    .join(", ");
   const section = [
     `[mcp_servers."${NOM_SERVEUR}"]`,
     `command = ${chaineToml(e.command)}`,
     `args = [${e.args.map(chaineToml).join(", ")}]`,
+    `env = { ${envToml} }`,
   ];
   const lignes = texte.replace(/^\uFEFF/, "").split(/\r?\n/);
   const trouve = trouverSectionToml(texte.replace(/^\uFEFF/, ""));
@@ -238,7 +257,8 @@ export function brancher(client: ClientIA, racine: string, maintenant = new Date
   const existe = fs.existsSync(client.fichier);
   const ancien = existe ? fs.readFileSync(client.fichier, "utf8") : "";
   // On vérifie le nouveau contenu AVANT de toucher au disque : un fichier illisible n'est jamais écrasé.
-  const nouveau = client.format === "json" ? fusionnerJson(ancien, racine) : fusionnerToml(ancien, racine);
+  const nouveau =
+    client.format === "json" ? fusionnerJson(ancien, racine, client.id) : fusionnerToml(ancien, racine, client.id);
 
   let sauvegarde: string | null = null;
   if (existe) {

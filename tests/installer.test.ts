@@ -33,7 +33,15 @@ describe("fusion JSON", () => {
     expect(apres.mcpServers["3-2-1-action"]).toEqual({
       command: process.execPath,
       args: [path.join(RACINE, "dist", "index.js")],
+      env: { SORTIE_VIDEOS: path.join(os.homedir(), "Videos", "3-2-1-action") },
     });
+  });
+
+  it("coupe l'image et la vidéo dans la réponse pour Kimi", () => {
+    const env = JSON.parse(fusionnerJson("{}", RACINE, "kimi-work")).mcpServers["3-2-1-action"].env;
+    expect(env).toMatchObject({ IMAGE_DANS_CHAT: "non", VIDEO_DANS_CHAT_MAX_MB: "0" });
+    const claude = JSON.parse(fusionnerJson("{}", RACINE, "claude")).mcpServers["3-2-1-action"].env;
+    expect(claude.IMAGE_DANS_CHAT).toBeUndefined();
   });
 
   it("crée la config à partir d'un fichier vide ou avec BOM", () => {
@@ -55,6 +63,7 @@ describe("fusion TOML (Codex)", () => {
     expect(apres).toContain('[mcp_servers."3-2-1-action"]');
     expect(apres).not.toContain("cwd");
     expect(apres).toContain(`command = '${process.execPath}'`);
+    expect(apres).toContain("env = { SORTIE_VIDEOS = '");
     expect(apres).toContain(`args = ['${path.join(RACINE, "dist", "index.js")}']`);
   });
 

@@ -247,6 +247,7 @@ npm run installer
 - `npm run installer -- --liste` montre le plan sans rien changer.
 - `npm run installer -- --pour kimi,claude` branche directement les IA nommées (c’est ce que fait une IA après ton « oui »).
 - À la fin, il démarre l’outil et vérifie qu’il répond.
+- Il écrit aussi le dossier de sortie en entier, et pour **Kimi** il désactive l’image et la vidéo dans la réponse (Kimi les refuse avec « invalid request ») : l’IA reçoit alors seulement le chemin du fichier.
 
 Redémarre ensuite l’IA branchée.
 

@@ -170,7 +170,9 @@ export function createMcpServer(): McpServer {
         return {
           content: [
             { type: "text" as const, text: JSON.stringify(image.info, null, 2) },
-            { type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType },
+            ...(config.imageDansChat
+              ? [{ type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType }]
+              : []),
             {
               type: "resource_link" as const,
               uri,

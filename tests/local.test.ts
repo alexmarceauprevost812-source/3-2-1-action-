@@ -180,15 +180,16 @@ describe("moteur local (ComfyUI)", () => {
     expect((await readFile(target)).equals(FAKE_MP4)).toBe(true);
   }, 20_000);
 
-  it("mode brouillon : petite taille et moins d’étapes", async () => {
+  it("mode brouillon : pleine taille, 3 s au plus et moins d’étapes", async () => {
     const response = await client.callTool({
       name: "animer_image",
       arguments: { image_path: path.join(tmp, "main.png"), prompt: "test brouillon", format: "carre", brouillon: true },
     });
     expect(response.isError).toBeFalsy();
-    expect(lastPrompt?.["3"].inputs.width).toBe(384);
-    expect(lastPrompt?.["3"].inputs.height).toBe(384);
-    expect(lastPrompt?.["3"].inputs.steps).toBe(14);
+    expect(lastPrompt?.["3"].inputs.width).toBe(640);
+    expect(lastPrompt?.["3"].inputs.height).toBe(640);
+    expect(lastPrompt?.["3"].inputs.steps).toBe(12);
+    expect(lastPrompt?.["3"].inputs.length).toBe(73); // 3 s à 24 images/s
     const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
     expect(info.brouillon).toBe(true);
 
@@ -199,6 +200,7 @@ describe("moteur local (ComfyUI)", () => {
     });
     expect(lastPrompt?.["3"].inputs.width).toBe(640);
     expect(lastPrompt?.["3"].inputs.steps).toBe(20);
+    expect(lastPrompt?.["3"].inputs.length).toBe(121); // 5 s
   }, 20_000);
 
   it("mode parallèle : lance, répond tout de suite, puis récupère la vidéo", async () => {

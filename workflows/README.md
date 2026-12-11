@@ -17,7 +17,7 @@
 | `__SEED__` | Graine (facultatif) |
 | `__LARGEUR__` | Largeur de la vidéo, selon `format` (facultatif) |
 | `__HAUTEUR__` | Hauteur de la vidéo, selon `format` (facultatif) |
-| `__ETAPES__` | Champ `steps` du sampler : 20, ou 14 en mode brouillon (facultatif) |
+| `__ETAPES__` | Champ `steps` du sampler : 20, ou 12 en mode brouillon (facultatif) |
 
 3. Menu **Workflow → Export (API)**. Enregistre le fichier ici sous le nom `animation-locale.json`.
 4. Le workflow doit finir par un nœud qui **enregistre la vidéo** (MP4 de préférence).

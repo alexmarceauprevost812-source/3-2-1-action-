@@ -254,7 +254,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Lancer une animation en arrière-plan",
       description:
-        "Mode parallèle (IA locale) : lance la vidéo et répond tout de suite avec un numéro, sans attendre la fin. À utiliser pour les clips de 4 secondes et plus, ou pour lancer plusieurs vidéos à la suite. Récupère ensuite la vidéo avec recuperer_video.",
+        "Mode parallèle (IA locale) : lance la vidéo et répond tout de suite avec un numéro, sans attendre la fin (une vidéo de 5 s prend environ 2 à 4 minutes). À utiliser pour les clips de 4 secondes et plus, ou pour lancer plusieurs vidéos à la suite. Ensuite, appelle recuperer_video avec ce numéro et attente_secondes=100, et recommence tant que statut = en_cours. Ne relance jamais la même vidéo pour « vérifier ».",
       inputSchema: {
         image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
         image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
@@ -277,15 +277,15 @@ export function createMcpServer(): McpServer {
     {
       title: "Récupérer une vidéo lancée",
       description:
-        "Va chercher une vidéo lancée avec lancer_animation. Attend au plus `attente_secondes` (100 max). Si elle est prête, la vidéo revient dans la réponse ; sinon, redemande plus tard.",
+        "Va chercher une vidéo lancée avec lancer_animation ou faire_parler_personnage. Attend au plus `attente_secondes` (100 max, conseillé). Si elle est prête, la vidéo revient dans la réponse. Sinon la réponse donne statut = en_cours, la progression estimée et prochaine_action : rappelle simplement recuperer_video avec le même numéro, sans relancer la vidéo. Le numéro reste valide même si l’outil a redémarré.",
       inputSchema: {
         numero: z.string().describe("Le numéro donné par lancer_animation."),
-        attente_secondes: z.number().int().min(0).max(100).default(60),
+        attente_secondes: z.number().int().min(0).max(100).default(100),
       },
     },
     async (args) => {
       try {
-        const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 60));
+        const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 100));
         if (out.pret) return videoContent(out.video);
         return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
       } catch (error) {

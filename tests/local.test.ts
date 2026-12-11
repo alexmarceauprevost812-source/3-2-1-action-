@@ -14,6 +14,8 @@ const FAKE_MP4 = Buffer.from("00000018667479706d703432faux-mp4-3-2-1", "utf8");
 let fakeComfy: Server;
 let port = 0;
 let lastPrompt: Record<string, any> | null = null;
+let bloquer = false;
+let transportEnv: Record<string, string> = {};
 let uploads = 0;
 let tmp = "";
 let client: Client;
@@ -34,9 +36,14 @@ beforeAll(async () => {
     res.json({ prompt_id: "tache-1" });
   });
   let polls = 0;
+  // Quand « bloquer » est vrai, le faux ComfyUI fait comme si la vidéo calculait encore.
+  app.get("/test/bloquer/:v", (req, res) => {
+    bloquer = req.params.v === "1";
+    res.json({ bloquer });
+  });
   app.get("/history/:id", (req, res) => {
     polls += 1;
-    if (polls < 2) return res.json({}); // encore en calcul
+    if (polls < 2 || bloquer) return res.json({}); // encore en calcul
     res.json({
       [req.params.id]: {
         status: { status_str: "success" },
@@ -72,10 +79,7 @@ beforeAll(async () => {
     ),
   );
 
-  transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ["dist/index.js"],
-    env: {
+  transportEnv = {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
       VIDEO_BACKEND: "local",
@@ -86,7 +90,11 @@ beforeAll(async () => {
       SORTIE_VIDEOS: path.join(tmp, "videos"),
       COMFYUI_DOSSIER_ENTREE: path.join(tmp, "entree"),
       PIPER_VOIX: path.join(tmp, "voix-absente.onnx"),
-    },
+  } as Record<string, string>;
+  transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/index.js"],
+    env: transportEnv,
     stderr: "pipe",
   });
   client = new Client({ name: "test-local", version: "0.1.0" });
@@ -194,6 +202,43 @@ describe("moteur local (ComfyUI)", () => {
     const unknown = await client.callTool({ name: "recuperer_video", arguments: { numero: "999" } });
     expect(unknown.isError).toBe(true);
   }, 20_000);
+
+  it("suivi : progression + prochaine action, et le numéro survit à un redémarrage de l’outil", async () => {
+    await fetch(`http://127.0.0.1:${port}/test/bloquer/1`);
+    const started = await client.callTool({
+      name: "lancer_animation",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "suivi", duree: 5 },
+    });
+    const { numero, prochaine_action } = JSON.parse((started.content as Array<{ text: string }>)[0].text);
+    expect(prochaine_action).toMatchObject({ outil: "recuperer_video", numero, attente_secondes: 100 });
+
+    const attente = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
+    const info = JSON.parse((attente.content as Array<{ text: string }>)[0].text);
+    expect(info).toMatchObject({ statut: "en_cours", numero });
+    expect(info.progression_estimee).toMatch(/%$/);
+    expect(info.prochaine_action.outil).toBe("recuperer_video");
+
+    // Un tout nouveau processus de l’outil (comme quand l’IA le relance) retrouve la tâche.
+    const t2 = new StdioClientTransport({
+      command: process.execPath,
+      args: ["dist/index.js"],
+      env: transportEnv,
+      stderr: "pipe",
+    });
+    const c2 = new Client({ name: "test-redemarrage", version: "0.1.0" });
+    await c2.connect(t2);
+    try {
+      await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
+      const got = await c2.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 5 } });
+      expect(got.isError, JSON.stringify(got.content)).toBeFalsy();
+      expect(JSON.parse((got.content as Array<{ text: string }>)[0].text).statut).toBe("termine");
+      // Une fois récupérée, la tâche est oubliée.
+      const encore = await c2.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
+      expect(encore.isError).toBe(true);
+    } finally {
+      await t2.close();
+    }
+  }, 30_000);
 
   it("faire_parler explique quoi installer quand la voix manque", async () => {
     const response = await client.callTool({ name: "faire_parler", arguments: { texte: "Attention!" } });

@@ -20,6 +20,12 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 5. En mode local, la génération prend plusieurs minutes : préviens l’utilisateur. La vidéo revient dans la réponse de l’outil et une copie est gardée dans `Vidéos/3-2-1-action`. Si ComfyUI est éteint, l’outil le démarre tout seul (30 à 60 s de plus la première fois).
 6. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
 
+## Vidéos longues : lancer puis récupérer
+
+- Pour 4 secondes et plus, utilise `lancer_animation` (ou `faire_parler_personnage`) : la réponse donne un `numero` et `temps_estime_secondes`.
+- Appelle ensuite `recuperer_video` avec ce `numero` et `attente_secondes: 100`. Tant que `statut` vaut `en_cours`, rappelle-le simplement (suis `prochaine_action`). Une vidéo de 5 s prend souvent 2 à 4 minutes : c’est normal.
+- Ne relance jamais la même vidéo pour « vérifier », et n’annonce pas de résultat avant `statut: termine`. Le numéro reste valide même si l’outil redémarre.
+
 ## Créer une image
 
 - Quand l’utilisateur n’a pas d’image (un personnage, un décor), appelle `creer_image` avec une description précise (sujet, décor, style, lumière). L’anglais donne souvent de meilleurs résultats.

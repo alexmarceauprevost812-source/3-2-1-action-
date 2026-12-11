@@ -50,6 +50,8 @@ Quand l’utilisateur demande un film ou une action précise (« il prend le bâ
 5. **Pauses** : pour un moment calme, utilise la même image en début et en fin.
 6. **Montage** : colle les clips dans l’ordre avec `monter_film` (même `largeur`, `hauteur_video` et `images_par_seconde` que les clips), ajoute les répliques, et donne un `output_path`.
 
+Prérequis : `image_fin_path` a besoin du nœud ComfyUI `Wan22FirstLastFrameToVideoLatent` (voir `workflows/README.md`, section « Début + fin »). Si le premier clip échoue en disant que ce nœud manque, ne relance pas les autres : explique à l’utilisateur comment l’installer et demande-lui la permission. S’il ne veut pas, prends le chemin de secours : enchaîne les clips avec `extraire_image` (section précédente), sans image de fin, en décrivant bien l’action de chaque clip.
+
 Conseils :
 - Deux images clés trop différentes (une explosion, puis une pose calme) donnent un clip où des objets disparaissent : ajoute une image clé entre les deux.
 - **Coller deux vidéos différentes** : sors la dernière image de la première (`extraire_image`) et la première image de la deuxième (`moment: "debut"`), puis fais un clip de raccord avec `image_path` et `image_fin_path`. Colle les trois avec `monter_film`.

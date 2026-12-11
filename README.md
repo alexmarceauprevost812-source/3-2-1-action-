@@ -211,6 +211,8 @@ Get-CimInstance Win32_Process -Filter "name='node.exe'" | Where-Object CommandLi
 
 > Fermer la fenêtre de l’IA ne suffit pas toujours : certaines applications gardent l’outil ouvert en arrière-plan.
 
+> **Nouvel outil ajouté** (par exemple `creer_image`) ? Arrêter l’outil ne suffit pas : l’IA garde en mémoire la liste des outils de son démarrage. Ferme l’IA **au complet** (Gestionnaire des tâches → Fin de tâche sur toutes ses lignes), rouvre-la, puis ouvre une **nouvelle conversation**.
+
 ### Désinstaller
 
 `npm run installer` a gardé une copie de chaque fichier modifié (`.sauvegarde-<date>`) : remets-la à la place, ou enlève l’entrée `3-2-1-action` de la configuration MCP de ton IA, puis supprime le dossier `3-2-1-action-`.

@@ -237,7 +237,7 @@ Après `npm run build`, l’installateur trouve les IA de ton ordinateur et y br
 npm run installer
 ```
 
-- Il reconnaît **Claude** (application de bureau), **Kimi** (app Kimi Code / Kimi Work et terminal, `~/.kimi-code/mcp.json`), **ChatGPT Codex** (`~/.codex/config.toml`) et **Cursor**.
+- Il reconnaît **Claude** (application de bureau), **Kimi Code** (terminal et app Kimi Code, `~/.kimi-code/mcp.json`), **Kimi Work** (mode Work de l’app Kimi, `%APPDATA%\kimi-desktop\…\home\mcp.json`), **ChatGPT Codex** (`~/.codex/config.toml`) et **Cursor**.
 - Il demande **« oui / non » pour chaque IA**, garde les autres serveurs MCP déjà là et fait une **sauvegarde** de chaque fichier avant de le modifier.
 - `npm run installer -- --liste` montre le plan sans rien changer.
 - `npm run installer -- --pour kimi,claude` branche directement les IA nommées (c’est ce que fait une IA après ton « oui »).

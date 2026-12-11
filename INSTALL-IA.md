@@ -70,7 +70,7 @@ Il est réglé par défaut sur le mode **local et gratuit** (`VIDEO_BACKEND=loca
 npm run installer -- --liste
 ```
 
-L'installateur reconnaît : `claude`, `kimi`, `codex`, `cursor`. Montre la liste à l'utilisateur et **demande-lui lesquelles brancher**.
+L'installateur reconnaît : `claude`, `kimi`, `kimi-work`, `codex`, `cursor`. Montre la liste à l'utilisateur et **demande-lui lesquelles brancher**.
 
 ### 7. Brancher les IA choisies — *seulement avec son « oui »*
 

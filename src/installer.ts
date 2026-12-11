@@ -90,6 +90,14 @@ function candidats(env: Environnement): Candidat[] {
     claude.push(path.join(maison, ".config", "Claude", "claude_desktop_config.json"));
   }
 
+  // Kimi Work garde sa config MCP dans son propre dossier, pas dans ~/.kimi-code.
+  const dossierKimiDesktop =
+    plateforme === "win32"
+      ? path.join(appData, "kimi-desktop")
+      : plateforme === "darwin"
+        ? path.join(maison, "Library", "Application Support", "kimi-desktop")
+        : path.join(maison, ".config", "kimi-desktop");
+
   return [
     {
       id: "claude",
@@ -100,9 +108,16 @@ function candidats(env: Environnement): Candidat[] {
     },
     {
       id: "kimi",
-      nom: "Kimi (application Kimi Code / Kimi Work et terminal kimi)",
+      nom: "Kimi Code (terminal kimi et application Kimi Code)",
       format: "json",
       fichiers: [path.join(maison, ".kimi-code", "mcp.json")],
+      dossierPreuve: (f) => path.dirname(f),
+    },
+    {
+      id: "kimi-work",
+      nom: "Kimi Work (mode Work de l'application Kimi)",
+      format: "json",
+      fichiers: [path.join(dossierKimiDesktop, "daimon-share", "daimon", "runtime", "kimi-code", "home", "mcp.json")],
       dossierPreuve: (f) => path.dirname(f),
     },
     {
@@ -354,7 +369,7 @@ const AIDE = `Installateur de 3-2-1-action
                                     branche les IA nommées (après le « oui » de l'utilisateur)
   --sans-test                       ne lance pas le test final
 
-IA reconnues : claude, kimi, codex, cursor
+IA reconnues : claude, kimi, kimi-work, codex, cursor
 Chaque fichier modifié est d'abord sauvegardé (.sauvegarde-<date>).`;
 
 function afficherPlan(clients: ClientIA[], racine: string) {

@@ -81,6 +81,19 @@ describe("détection et branchement", () => {
     expect(ia.find((c) => c.id === "claude")?.present).toBe(false);
   });
 
+  it("trouve Kimi Work dans son propre dossier, séparé de Kimi Code", () => {
+    const home = path.join(maison, "Roaming", "kimi-desktop", "daimon-share", "daimon", "runtime", "kimi-code", "home");
+    fs.mkdirSync(home, { recursive: true });
+    const ia = detecterIA(env);
+    const work = ia.find((c) => c.id === "kimi-work")!;
+    expect(work.present).toBe(true);
+    expect(work.fichier).toBe(path.join(home, "mcp.json"));
+    expect(ia.find((c) => c.id === "kimi")?.present).toBe(false);
+    const r = brancher(work, RACINE);
+    expect(r.sauvegarde).toBeNull();
+    expect(JSON.parse(fs.readFileSync(work.fichier, "utf8")).mcpServers["3-2-1-action"].args[0]).toContain("index.js");
+  });
+
   it("trouve Claude version Microsoft Store", () => {
     const dossier = path.join(maison, "Local", "Claude-Data", "claude_abc123");
     fs.mkdirSync(dossier, { recursive: true });

@@ -19,6 +19,7 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 4. Si l’utilisateur demande un fichier local, fournis un `output_path` absolu se terminant par `.mp4` et qui n’existe pas déjà.
 5. En mode local, la génération prend plusieurs minutes : préviens l’utilisateur. La vidéo revient dans la réponse de l’outil et une copie est gardée dans `Vidéos/3-2-1-action`. Si ComfyUI est éteint, l’outil le démarre tout seul (30 à 60 s de plus la première fois).
 6. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
+7. Limite du modèle local : il anime bien 1 à 4 sujets assez gros. Une image pleine de petits sujets (une grille de 60 emojis, une foule) fond en taches après 2 secondes. Dans ce cas, préviens l’utilisateur et propose d’animer un sujet ou un petit groupe à la fois (image recadrée), puis d’assembler les clips.
 
 ## Vidéos longues : lancer puis récupérer
 

@@ -358,6 +358,19 @@ async function checkOnce(promptId: string): Promise<OutputFile | null> {
   return null;
 }
 
+/** ComfyUI connaît-il cette tâche dans son historique ? « inconnu » si la réponse est ratée ou illisible. */
+async function historiqueConnait(promptId: string): Promise<"oui" | "non" | "inconnu"> {
+  try {
+    const response = await comfy(`/history/${encodeURIComponent(promptId)}`);
+    if (!response.ok) return "inconnu";
+    const history = (await response.json()) as unknown;
+    if (!history || typeof history !== "object" || Array.isArray(history)) return "inconnu";
+    return promptId in (history as Record<string, unknown>) ? "oui" : "non";
+  } catch {
+    return "inconnu";
+  }
+}
+
 async function finishLocal(job: LocalJob, file: OutputFile) {
   const params = new URLSearchParams({
     filename: file.filename,
@@ -728,16 +741,20 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, 
   const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? ETAPES / ETAPES_BROUILLON : 1));
   let position = await positionFile(job.promptId);
   if (position === ABSENTE) {
-    // Ni dans la file, ni dans les vidéos finies. Elle vient peut-être de finir : on revérifie une fois.
-    const file = await checkOnce(job.promptId).catch(() => null);
-    if (file) {
-      await cleanupUpload(job);
-      const video = await finishLocal(job, file);
-      await oublierTache(numero);
-      return { pret: true as const, video };
+    // Pas dans la file. Elle vient peut-être de finir : on regarde l'historique encore une fois.
+    const vu = await historiqueConnait(job.promptId);
+    if (vu === "oui") {
+      const file = await checkOnce(job.promptId);
+      if (file) {
+        await cleanupUpload(job);
+        const video = await finishLocal(job, file);
+        await oublierTache(numero);
+        return { pret: true as const, video };
+      }
     }
-    if ((await positionFile(job.promptId)) === ABSENTE) {
-      // ComfyUI a été redémarré pendant ou après le calcul : il a oublié cette vidéo.
+    // On n'oublie la vidéo que si ComfyUI a clairement répondu deux fois qu'il ne la connaît pas :
+    // ni dans la file, ni dans l'historique. Une réponse ratée ou illisible ne compte pas.
+    if (vu === "non" && (await positionFile(job.promptId)) === ABSENTE && (await historiqueConnait(job.promptId)) === "non") {
       await oublierTache(numero);
       throw new ToolError(
         `ComfyUI a redémarré et ne connaît plus la vidéo numéro ${numero}. Si elle avait fini, elle est peut-être dans le dossier de sortie de ComfyUI (output/video, le fichier le plus récent). Sinon, relance l’animation.`,

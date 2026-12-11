@@ -16,6 +16,7 @@ let port = 0;
 let lastPrompt: Record<string, any> | null = null;
 let bloquer = false;
 let perdue = false;
+let panneHistorique = false;
 let transportEnv: Record<string, string> = {};
 let uploads = 0;
 let tmp = "";
@@ -43,6 +44,8 @@ beforeAll(async () => {
     res.json({ bloquer });
   });
   app.get("/history/:id", (req, res) => {
+    // « panne » : l'historique ne répond pas correctement (erreur passagère).
+    if (panneHistorique) return res.status(500).send("panne");
     polls += 1;
     if (polls < 2 || bloquer) return res.json({}); // encore en calcul
     res.json({
@@ -56,6 +59,10 @@ beforeAll(async () => {
   app.get("/queue", (_req, res) =>
     res.json({ queue_running: bloquer && !perdue ? [[0, "tache-1"]] : [], queue_pending: [] }),
   );
+  app.get("/test/panne/:v", (req, res) => {
+    panneHistorique = req.params.v === "1";
+    res.json({ panneHistorique });
+  });
   // « perdue » : ComfyUI a redémarré, il ne connaît plus la tâche (ni file, ni historique).
   app.get("/test/perdue/:v", (req, res) => {
     perdue = req.params.v === "1";
@@ -327,6 +334,13 @@ describe("moteur local (ComfyUI)", () => {
     const { numero } = JSON.parse((started.content as Array<{ text: string }>)[0].text);
     await fetch(`http://127.0.0.1:${port}/test/perdue/1`);
     try {
+      // Historique en panne passagère : on ne conclut rien, le numéro reste valide.
+      await fetch(`http://127.0.0.1:${port}/test/panne/1`);
+      const doute = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
+      expect(doute.isError).toBeFalsy();
+      expect(JSON.parse((doute.content as Array<{ text: string }>)[0].text).statut).toBe("en_cours");
+      await fetch(`http://127.0.0.1:${port}/test/panne/0`);
+
       const r = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
       expect(r.isError).toBe(true);
       expect((r.content as Array<{ text: string }>)[0].text).toContain("redémarré");
@@ -334,6 +348,7 @@ describe("moteur local (ComfyUI)", () => {
       const encore = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
       expect((encore.content as Array<{ text: string }>)[0].text).toContain("Aucune vidéo");
     } finally {
+      await fetch(`http://127.0.0.1:${port}/test/panne/0`);
       await fetch(`http://127.0.0.1:${port}/test/perdue/0`);
       await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
     }

@@ -1,0 +1,178 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { decouperArgs, trouverLancementComfy, type EnvComfy } from "../src/comfy-auto.js";
+
+const temporaires: string[] = [];
+function dossierTemp() {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "comfy-auto-"));
+  temporaires.push(d);
+  return d;
+}
+function fichier(p: string, contenu = "") {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, contenu);
+}
+afterEach(() => {
+  for (const d of temporaires.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+function envWin(racine: string, variables: Record<string, string> = {}): EnvComfy {
+  return {
+    plateforme: "win32",
+    appData: path.join(racine, "Roaming"),
+    localAppData: path.join(racine, "Local"),
+    variables,
+  };
+}
+
+describe("trouver ComfyUI", () => {
+  it("lit l'installation de Comfy Desktop comme sur l'Alienware", () => {
+    const r = dossierTemp();
+    const install = path.join(r, "Local", "Comfy-Desktop", "ComfyUI-Installs", "ComfyUI");
+    fichier(path.join(install, "ComfyUI", ".venv", "Scripts", "python.exe"));
+    fichier(path.join(install, "ComfyUI", "main.py"));
+    const desktop = path.join(r, "Roaming", "Comfy Desktop");
+    fichier(path.join(desktop, "instance-model-paths", "inst-1.yaml"));
+    fichier(
+      path.join(desktop, "installations.json"),
+      JSON.stringify([
+        { id: "inst-0", installPath: path.join(r, "absent"), status: "installed", lastLaunchedAt: 9 },
+        { id: "inst-1", installPath: install, status: "installed", lastLaunchedAt: 1 },
+      ]),
+    );
+    fichier(
+      path.join(desktop, "settings.json"),
+      JSON.stringify({ autoLaunchOnStartup: "inst-1", inputDir: "C:\\in", outputDir: "C:\\out" }),
+    );
+
+    const l = trouverLancementComfy(envWin(r), "http://127.0.0.1:8188")!;
+    expect(l.source).toBe("Comfy Desktop");
+    expect(l.python).toBe(path.join(install, "ComfyUI", ".venv", "Scripts", "python.exe"));
+    expect(l.cwd).toBe(install);
+    expect(l.args).toEqual([
+      "-s",
+      path.join(install, "ComfyUI", "main.py"),
+      "--extra-model-paths-config",
+      path.join(desktop, "instance-model-paths", "inst-1.yaml"),
+      "--input-directory",
+      "C:\\in",
+      "--output-directory",
+      "C:\\out",
+      "--listen",
+      "127.0.0.1",
+      "--port",
+      "8188",
+    ]);
+  });
+
+  it("ne lance rien si les fichiers de Comfy Desktop manquent", () => {
+    const r = dossierTemp();
+    fichier(
+      path.join(r, "Roaming", "Comfy Desktop", "installations.json"),
+      JSON.stringify([{ id: "x", installPath: path.join(r, "vide"), status: "installed" }]),
+    );
+    expect(trouverLancementComfy(envWin(r))).toBeNull();
+    expect(trouverLancementComfy({ ...envWin(r), plateforme: "linux" })).toBeNull();
+  });
+
+  it("préfère les réglages manuels du .env", () => {
+    const r = dossierTemp();
+    const l = trouverLancementComfy(
+      envWin(r, { COMFYUI_PYTHON: "py.exe", COMFYUI_MAIN: "D:\\Comfy\\main.py", COMFYUI_ARGS: '--lowvram --x "a b"' }),
+      "http://127.0.0.1:9000",
+    )!;
+    expect(l.args).toEqual(["D:\\Comfy\\main.py", "--lowvram", "--x", "a b", "--listen", "127.0.0.1", "--port", "9000"]);
+  });
+
+  it("découpe les arguments entre guillemets", () => {
+    expect(decouperArgs('--a "C:\\Mon dossier\\x.yaml" --b')).toEqual(["--a", "C:\\Mon dossier\\x.yaml", "--b"]);
+  });
+});
+
+async function portLibre(): Promise<number> {
+  return new Promise((resolve) => {
+    const s = net.createServer().listen(0, "127.0.0.1", () => {
+      const p = (s.address() as net.AddressInfo).port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+async function repond(port: number) {
+  try {
+    return (await fetch(`http://127.0.0.1:${port}/system_stats`, { signal: AbortSignal.timeout(800) })).ok;
+  } catch {
+    return false;
+  }
+}
+
+describe("démarrage automatique (vrai serveur MCP)", () => {
+  it("démarre ComfyUI tout seul, fait la vidéo, puis l'arrête avec l'outil", async () => {
+    const tmp = dossierTemp();
+    const port = await portLibre();
+    const marqueur = path.join(tmp, "faux-comfy.pid");
+    fs.writeFileSync(path.join(tmp, "wf.json"), JSON.stringify({ "1": { inputs: { image: "__IMAGE__" } }, "2": { inputs: { text: "__PROMPT__" } } }));
+    fs.writeFileSync(
+      path.join(tmp, "img.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    expect(await repond(port)).toBe(false);
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ["dist/index.js"],
+      env: {
+        ...(process.env as Record<string, string>),
+        ELECTRON_RUN_AS_NODE: "1",
+        VIDEO_BACKEND: "local",
+        COMFYUI_URL: `http://127.0.0.1:${port}`,
+        COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
+        COMFYUI_POLL_MS: "50",
+        COMFYUI_PYTHON: process.execPath,
+        COMFYUI_MAIN: path.resolve("tests/fixtures/faux-comfy.mjs"),
+        COMFYUI_DEMARRAGE_AUTO: "oui",
+        COMFYUI_DEMARRAGE_MAX_S: "15",
+        FAUX_COMFY_MARQUEUR: marqueur,
+        SORTIE_VIDEOS: path.join(tmp, "videos"),
+      },
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "test-auto", version: "0.1.0" });
+    await client.connect(transport);
+    try {
+      const etat = (await client.callTool({ name: "verifier_configuration", arguments: {} })) as {
+        content: Array<{ text: string }>;
+      };
+      const statut = JSON.parse(etat.content[0]!.text);
+      expect(statut.demarrage_auto_comfyui.actif).toBe(true);
+      expect(statut.demarrage_auto_comfyui.trouve).toContain(".env");
+
+      const r = (await client.callTool({
+        name: "animer_image",
+        arguments: { image_path: path.join(tmp, "img.png"), prompt: "il sourit", duree: 3 },
+      })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
+      expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
+      expect(fs.existsSync(marqueur)).toBe(true);
+      expect(await repond(port)).toBe(true);
+      expect(fs.readdirSync(path.join(tmp, "videos")).some((f) => f.endsWith(".mp4"))).toBe(true);
+    } finally {
+      await transport.close();
+    }
+
+    // L'outil fermé, le ComfyUI qu'il avait lancé s'arrête aussi.
+    let encore = true;
+    for (let i = 0; i < 20 && encore; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      encore = await repond(port);
+    }
+    expect(encore).toBe(false);
+  }, 40_000);
+});

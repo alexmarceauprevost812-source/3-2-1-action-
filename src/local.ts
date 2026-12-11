@@ -6,6 +6,7 @@ import { ToolError } from "./errors.js";
 import os from "node:os";
 import { loadMedia, type MediaInput } from "./media.js";
 import { genererWav } from "./voix.js";
+import { demarrerComfySiBesoin, noterActiviteComfy } from "./comfy-auto.js";
 
 /**
  * Moteur local : 3-2-1-action parle à ComfyUI, qui fait tourner le modèle vidéo
@@ -74,15 +75,30 @@ function baseUrl(): string {
 }
 
 async function comfy(pathname: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(`${baseUrl()}${pathname}`, {
+  const envoyer = () =>
+    fetch(`${baseUrl()}${pathname}`, {
       ...init,
       signal: init?.signal ?? AbortSignal.timeout(60_000),
     });
+  try {
+    const reponse = await envoyer();
+    noterActiviteComfy();
+    return reponse;
   } catch (error) {
     if (error instanceof ToolError) throw error;
+    // ComfyUI ne répond pas : on essaie de le démarrer tout seul, en arrière-plan, puis on réessaie une fois.
+    if (await demarrerComfySiBesoin()) {
+      try {
+        const reponse = await envoyer();
+        noterActiviteComfy();
+        return reponse;
+      } catch (deuxieme) {
+        error = deuxieme;
+      }
+    }
     throw new ToolError(
-      `ComfyUI ne répond pas à ${config.comfyUrl}. Lance ComfyUI sur ton ordinateur, puis réessaie.`,
+      `ComfyUI ne répond pas à ${config.comfyUrl}. Ouvre Comfy Desktop sur ton ordinateur, puis réessaie ` +
+        `(le démarrage automatique n'a pas trouvé d'installation de ComfyUI ; voir verifier_configuration).`,
       { cause: error },
     );
   }

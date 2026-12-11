@@ -28,6 +28,16 @@
 
 Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MIT), Whisper (MIT), Qwen3-TTS (Apache 2.0).
 
+## 🚀 Installation en une phrase
+
+Colle cette phrase dans une IA qui a accès à ton ordinateur (Claude, l’app Kimi, ChatGPT Codex, Cursor…) :
+
+```text
+Installe l’outil 3-2-1-action en suivant https://github.com/alexmarceauprevost812-source/3-2-1-action-/blob/mode-local/INSTALL-IA.md
+```
+
+L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la permission avant chaque étape** : téléchargement, installation, modèles, configuration. Rien n’est changé sans ton « oui ».
+
 ## Outils exposés
 
 | Outil | Fonction |
@@ -59,7 +69,7 @@ Toi (chat) → IA → outil MCP 3-2-1-action → ComfyUI → ta carte graphique 
 
 1. Installe ComfyUI et un modèle image-vers-vidéo libre (LTX-Video, Wan…).
 2. Prépare `workflows/animation-locale.json` en suivant `workflows/README.md`.
-3. Lance ComfyUI, puis demande une vidéo depuis le chat.
+3. Demande une vidéo depuis le chat. Pas besoin d’ouvrir ComfyUI : voir **Démarrage automatique** plus bas.
 
 Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 832, testé sur une RTX 5060 de 8 Go) est fourni dans `workflows/animation-locale.json`.
 
@@ -69,7 +79,13 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
 
-**Brancher dans l’application Claude (Windows)** : `node scripts/brancher-claude.cjs`, puis redémarrer Claude. `node scripts/verifier-claude.cjs` aide au diagnostic.
+**Démarrage automatique** : comme Tor dans un navigateur, l’outil lance ComfyUI **tout seul, caché en arrière-plan**, quand une vidéo est demandée et que ComfyUI ne répond pas. Il trouve l’installation de Comfy Desktop sans réglage, attend qu’elle soit prête (30 à 60 s la première fois), puis fait la vidéo.
+- Il l’arrête après 20 minutes sans travail (jamais pendant un calcul), ou quand l’IA ferme l’outil, pour libérer la carte graphique.
+- Un ComfyUI que **tu** as ouvert à la main n’est jamais arrêté.
+- Réglages dans `.env` : `COMFYUI_DEMARRAGE_AUTO` (oui/non), `COMFYUI_ARRET_INACTIF_MIN` (0 = jamais), `COMFYUI_DEMARRAGE_MAX_S`, et `COMFYUI_PYTHON` / `COMFYUI_MAIN` / `COMFYUI_ARGS` pour une autre installation de ComfyUI.
+- `verifier_configuration` montre ce qui a été trouvé (`demarrage_auto_comfyui`).
+
+**Brancher dans l’application Claude (Windows)** : `npm run installer` (voir « Connexion aux IA »), ou `node scripts/brancher-claude.cjs`, puis redémarrer Claude. `node scripts/verifier-claude.cjs` aide au diagnostic.
 
 Pour utiliser fal.ai à la place (payant), mets `VIDEO_BACKEND=fal` et `FAL_KEY` dans `.env`.
 
@@ -141,25 +157,31 @@ Ces services externes peuvent entraîner des frais. Sans clé, l’outil le sign
 
 ## Connexion aux IA
 
-### Kimi
+Après `npm run build`, l’installateur trouve les IA de ton ordinateur et y branche l’outil :
 
-Le dépôt contient un paquet de plugin `kimi.plugin.json`, une compétence et une commande. Après installation du plugin, les demandes en langage naturel sont dirigées vers les outils MCP.
+```bash
+npm run installer
+```
 
-### Claude et autres clients MCP locaux
+- Il reconnaît **Claude** (application de bureau), **Kimi** (app Kimi Code / Kimi Work et terminal, `~/.kimi-code/mcp.json`), **ChatGPT Codex** (`~/.codex/config.toml`) et **Cursor**.
+- Il demande **« oui / non » pour chaque IA**, garde les autres serveurs MCP déjà là et fait une **sauvegarde** de chaque fichier avant de le modifier.
+- `npm run installer -- --liste` montre le plan sans rien changer.
+- `npm run installer -- --pour kimi,claude` branche directement les IA nommées (c’est ce que fait une IA après ton « oui »).
+- À la fin, il démarre l’outil et vérifie qu’il répond.
 
-Après `npm run build`, lance :
+Redémarre ensuite l’IA branchée.
+
+### Kimi (plugin)
+
+Le dépôt contient aussi un paquet de plugin `kimi.plugin.json`, une compétence et une commande, pour l’installer comme plugin Kimi.
+
+### Autres clients MCP locaux
 
 ```bash
 npm run config:mcp
 ```
 
-Cette commande affiche la configuration avec les chemins absolus de ta machine. Ajoute le serveur affiché dans la configuration MCP du client, puis remplace les deux indications par tes clés dans les variables d’environnement. Ne colle pas les clés dans une conversation.
-
-Le serveur stdio se lance avec :
-
-```bash
-npm run mcp
-```
+Cette commande affiche la configuration avec les chemins absolus de ta machine, à coller dans la configuration MCP de ton client. Le serveur stdio se lance avec `npm run mcp`.
 
 ### ChatGPT et connecteurs MCP distants
 

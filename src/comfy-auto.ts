@@ -166,7 +166,7 @@ export function etatDemarrageAuto() {
   return {
     actif: Boolean(lancement),
     trouve: lancement ? lancement.source : "aucune installation de ComfyUI trouvée",
-    lance_par_l_outil: enfant !== null,
+    lance_par_l_outil: enfant !== null || pidAdopte !== null,
     arret_apres_inactivite_min: reglagesAuto.arretInactifMs > 0 ? reglagesAuto.arretInactifMs / 60_000 : "jamais",
   };
 }
@@ -174,6 +174,9 @@ export function etatDemarrageAuto() {
 // ---------- Démarrage / arrêt ----------
 
 let enfant: ChildProcess | null = null;
+/** ComfyUI lancé par un ancien processus de l'outil, repris par celui-ci (voir adopterComfy). */
+let pidAdopte: number | null = null;
+let adoptionTentee = false;
 let demarrageEnCours: Promise<boolean> | null = null;
 let minuterieInactivite: NodeJS.Timeout | null = null;
 let fichierJournal = "";
@@ -187,18 +190,105 @@ async function repond(url: string, delaiMs = 2000): Promise<boolean> {
   }
 }
 
+// Le numéro (PID) du ComfyUI lancé par l'outil est noté dans un petit fichier. Si l'outil redémarre
+// pendant qu'une vidéo se calcule, on laisse ComfyUI tourner, et le nouveau processus de l'outil
+// le « reprend » grâce à ce fichier : il pourra l'arrêter plus tard, quand il n'y aura plus de travail.
+function fichierPid() {
+  let port = "8188";
+  try {
+    port = new URL(config.comfyUrl).port || "80";
+  } catch {
+    // adresse invalide : on garde le nom par défaut
+  }
+  return path.join(os.tmpdir(), `3-2-1-action-comfyui-${port}.pid`);
+}
+
+function noterPid(pid: number, programme: string) {
+  try {
+    fs.writeFileSync(fichierPid(), JSON.stringify({ pid, url: config.comfyUrl, programme }), "utf8");
+  } catch {
+    // Pas grave : ComfyUI ne sera simplement pas repris après un redémarrage de l'outil.
+  }
+}
+
+function oublierPid() {
+  try {
+    fs.unlinkSync(fichierPid());
+  } catch {
+    // déjà absent
+  }
+}
+
+/** Vrai si le processus `pid` existe encore et s'appelle bien comme le programme qu'on avait lancé. */
+function estNotreProcessus(pid: number, programme: string): boolean {
+  try {
+    if (process.platform === "win32") {
+      const r = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true, encoding: "utf8" });
+      return (r.stdout ?? "").toLowerCase().includes(programme.toLowerCase());
+    }
+    const r = spawnSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8" });
+    return (r.stdout ?? "").includes(programme);
+  } catch {
+    return false;
+  }
+}
+
+/** Reprend un ComfyUI laissé en marche par un ancien processus de l'outil (une seule tentative). */
+function adopterComfy() {
+  if (adoptionTentee || enfant) return;
+  adoptionTentee = true;
+  try {
+    const note = JSON.parse(fs.readFileSync(fichierPid(), "utf8")) as { pid?: number; url?: string; programme?: string };
+    if (!note.pid || !note.programme || note.url !== config.comfyUrl) return;
+    if (estNotreProcessus(note.pid, note.programme)) pidAdopte = note.pid;
+    else oublierPid();
+  } catch {
+    // pas de fichier : rien à reprendre
+  }
+}
+
 function fermerEnfant() {
   const e = enfant;
+  const adopte = pidAdopte;
   enfant = null;
+  pidAdopte = null;
   if (minuterieInactivite) clearTimeout(minuterieInactivite);
   minuterieInactivite = null;
-  if (!e?.pid || e.exitCode !== null) return;
+  const pid = e?.pid && e.exitCode === null ? e.pid : adopte;
+  if (!pid) return;
+  oublierPid();
   if (process.platform === "win32") {
     // /T : ferme aussi les petits programmes que ComfyUI a lancés.
-    spawnSync("taskkill", ["/pid", String(e.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-  } else {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+  } else if (e) {
     e.kill();
+  } else {
+    try {
+      process.kill(pid);
+    } catch {
+      // déjà arrêté
+    }
   }
+}
+
+/** Dit s'il faut laisser ComfyUI en marche (une vidéo en calcul ou pas encore récupérée). */
+let garderComfy: () => boolean = () => false;
+export function definirGarderComfy(fn: () => boolean) {
+  garderComfy = fn;
+}
+
+/**
+ * Ferme ComfyUI quand l'outil s'arrête, SAUF s'il reste une vidéo en calcul ou pas encore récupérée :
+ * sinon la vidéo serait perdue. Le prochain processus de l'outil reprendra ce ComfyUI (adopterComfy).
+ */
+function fermerSiLibre() {
+  let garder = false;
+  try {
+    garder = garderComfy();
+  } catch {
+    garder = false;
+  }
+  if (!garder) fermerEnfant();
 }
 
 let nettoyageInstalle = false;
@@ -206,10 +296,10 @@ function installerNettoyage() {
   if (nettoyageInstalle) return;
   nettoyageInstalle = true;
   // Quand l'IA ferme l'outil, le ComfyUI qu'on a lancé s'arrête avec lui.
-  process.once("exit", fermerEnfant);
+  process.once("exit", fermerSiLibre);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     process.once(signal, () => {
-      fermerEnfant();
+      fermerSiLibre();
       process.exit(0);
     });
   }
@@ -217,24 +307,33 @@ function installerNettoyage() {
 
 /**
  * Mode stdio seulement : quand l'IA coupe la connexion (souvent le cas sur Windows),
- * on ferme aussi le ComfyUI que l'outil a lancé.
+ * on ferme aussi le ComfyUI que l'outil a lancé — sauf s'il reste une vidéo à finir ou à récupérer.
  */
 export function arreterComfyALaDeconnexion(entree: NodeJS.ReadableStream = process.stdin) {
-  entree.once("close", fermerEnfant);
-  entree.once("end", fermerEnfant);
+  entree.once("close", fermerSiLibre);
+  entree.once("end", fermerSiLibre);
 }
 
 /** À appeler à chaque échange avec ComfyUI : repousse l'arrêt automatique. */
 export function noterActiviteComfy() {
-  if (!enfant || reglagesAuto.arretInactifMs <= 0) return;
+  adopterComfy();
+  if ((!enfant && !pidAdopte) || reglagesAuto.arretInactifMs <= 0) return;
   if (minuterieInactivite) clearTimeout(minuterieInactivite);
   minuterieInactivite = setTimeout(() => void arreterSiInactif(), reglagesAuto.arretInactifMs);
   minuterieInactivite.unref();
 }
 
 async function arreterSiInactif() {
-  if (!enfant) return;
-  // Ne coupe jamais une vidéo en cours de calcul.
+  if (!enfant && !pidAdopte) return;
+  // Ne coupe jamais une vidéo en cours de calcul, ni une vidéo finie que l'IA n'a pas encore récupérée.
+  try {
+    if (garderComfy()) {
+      noterActiviteComfy();
+      return;
+    }
+  } catch {
+    // on continue avec la vérification de la file
+  }
   try {
     const r = await fetch(new URL("/queue", config.comfyUrl), { signal: AbortSignal.timeout(5000) });
     const file = (await r.json()) as { queue_running?: unknown[]; queue_pending?: unknown[] };
@@ -282,6 +381,7 @@ export async function demarrerComfySiBesoin(): Promise<boolean> {
       });
       fs.closeSync(journal);
       enfant = e;
+      if (e.pid) noterPid(e.pid, path.basename(lancement.python));
       const etat: { sortie: number | null } = { sortie: null };
       e.once("exit", (code) => {
         etat.sortie = code ?? -1;

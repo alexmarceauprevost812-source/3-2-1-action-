@@ -100,6 +100,8 @@ Chaque clip repart exactement là où le précédent finit : idéal pour un film
 - `animer_image` attend au plus 50 secondes (`ANIMER_ATTENTE_MAX_S`). Si la vidéo n’est pas prête, il répond avec `statut: en_cours`, un numéro et `prochaine_action` ;
 - `recuperer_video` indique où en est la vidéo (en calcul ou en attente dans la file, temps écoulé, temps qui reste, pourcentage estimé) et redit à l’IA quoi faire ensuite ;
 - les numéros sont gardés sur le disque (`Vidéos/3-2-1-action/.taches`) : même si l’IA relance l’outil en plein calcul, la vidéo se retrouve.
+- une vidéo calculée ne se perd pas : si l’outil s’arrête pendant qu’une vidéo se calcule (ou avant qu’elle soit récupérée), il laisse ComfyUI en marche ; au redémarrage, l’outil reprend ce ComfyUI et l’éteindra plus tard, quand il n’y aura plus de travail ;
+- `monter_film` fait pareil pour les longs montages : au-delà de 50 secondes, il répond avec un numéro, et `recuperer_video` va chercher le film.
 
 **Démarrage automatique** : comme Tor dans un navigateur, l’outil lance ComfyUI **tout seul, caché en arrière-plan**, quand une vidéo est demandée et que ComfyUI ne répond pas. Il trouve l’installation de Comfy Desktop sans réglage, attend qu’elle soit prête (30 à 60 s la première fois), puis fait la vidéo.
 - Il l’arrête après 20 minutes sans travail (jamais pendant un calcul), ou quand l’IA ferme l’outil, pour libérer la carte graphique.

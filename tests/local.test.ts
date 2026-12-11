@@ -15,6 +15,7 @@ let fakeComfy: Server;
 let port = 0;
 let lastPrompt: Record<string, any> | null = null;
 let bloquer = false;
+let perdue = false;
 let transportEnv: Record<string, string> = {};
 let uploads = 0;
 let tmp = "";
@@ -51,7 +52,15 @@ beforeAll(async () => {
       },
     });
   });
-  app.get("/queue", (_req, res) => res.json({ queue_running: [], queue_pending: [] }));
+  // Tant que la vidéo « calcule », ComfyUI la montre dans sa file.
+  app.get("/queue", (_req, res) =>
+    res.json({ queue_running: bloquer && !perdue ? [[0, "tache-1"]] : [], queue_pending: [] }),
+  );
+  // « perdue » : ComfyUI a redémarré, il ne connaît plus la tâche (ni file, ni historique).
+  app.get("/test/perdue/:v", (req, res) => {
+    perdue = req.params.v === "1";
+    res.json({ perdue });
+  });
   app.get("/view", (_req, res) => res.type("video/mp4").send(FAKE_MP4));
   await new Promise<void>((resolve) => {
     fakeComfy = app.listen(0, "127.0.0.1", () => resolve());
@@ -308,6 +317,27 @@ describe("moteur local (ComfyUI)", () => {
       await t3.close();
     }
   }, 30_000);
+
+  it("dit clairement quand ComfyUI a redémarré et a oublié la vidéo", async () => {
+    await fetch(`http://127.0.0.1:${port}/test/bloquer/1`);
+    const started = await client.callTool({
+      name: "lancer_animation",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "perdue", duree: 5 },
+    });
+    const { numero } = JSON.parse((started.content as Array<{ text: string }>)[0].text);
+    await fetch(`http://127.0.0.1:${port}/test/perdue/1`);
+    try {
+      const r = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
+      expect(r.isError).toBe(true);
+      expect((r.content as Array<{ text: string }>)[0].text).toContain("redémarré");
+      // Le numéro est oublié : on ne tourne pas en rond.
+      const encore = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 0 } });
+      expect((encore.content as Array<{ text: string }>)[0].text).toContain("Aucune vidéo");
+    } finally {
+      await fetch(`http://127.0.0.1:${port}/test/perdue/0`);
+      await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
+    }
+  }, 20_000);
 
   it("faire_parler explique quoi installer quand la voix manque", async () => {
     const response = await client.callTool({ name: "faire_parler", arguments: { texte: "Attention!" } });

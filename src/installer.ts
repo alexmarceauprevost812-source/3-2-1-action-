@@ -290,12 +290,19 @@ export async function testerOutil(racine: string): Promise<{ ok: boolean; detail
       content?: Array<{ type: string; text?: string }>;
     };
     const texte = reponse.content?.find((c) => c.type === "text")?.text ?? "{}";
-    const statut = JSON.parse(texte) as { moteur_video?: string; animation_locale?: { comfyui?: string } };
+    const statut = JSON.parse(texte) as {
+      moteur_video?: string;
+      animation_locale?: { comfyui?: string };
+      demarrage_auto_comfyui?: { actif?: boolean; trouve?: string };
+    };
     let comfy = "";
     if (statut.moteur_video === "local" && statut.animation_locale?.comfyui) {
+      const auto = statut.demarrage_auto_comfyui;
       comfy = (await comfyRepond(statut.animation_locale.comfyui))
         ? " · ComfyUI répond"
-        : " · ComfyUI ne répond pas encore (ouvre Comfy Desktop avant de faire une vidéo)";
+        : auto?.actif
+          ? ` · ComfyUI est éteint : il démarrera tout seul à la première vidéo (${auto.trouve})`
+          : " · ComfyUI ne répond pas (ouvre Comfy Desktop avant de faire une vidéo)";
     }
     return {
       ok: true,

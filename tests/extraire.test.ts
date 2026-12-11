@@ -44,5 +44,14 @@ describe.skipIf(!hasFfmpeg())("extraire_image (avec FFmpeg réel)", () => {
     expect(b2).toBeLessThan(80);
 
     await expect(extraireImage({ video_path: path.join(tmp, "absent.mp4") })).rejects.toThrow(/introuvable/);
+
+    // Deux appels en même temps vers le même fichier : un seul gagne, l'autre refuse sans écraser.
+    const cible = path.join(tmp, "meme.png");
+    const resultats = await Promise.allSettled([
+      extraireImage({ video_path: video, output_path: cible }),
+      extraireImage({ video_path: video, moment: "debut", output_path: cible }),
+    ]);
+    expect(resultats.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(resultats.filter((r) => r.status === "rejected")).toHaveLength(1);
   }, 20_000);
 });

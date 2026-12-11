@@ -1,4 +1,5 @@
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, readFile, stat, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "./config.js";
@@ -38,17 +39,33 @@ export async function extraireImage(input: ExtraireInput) {
   await mkdir(path.dirname(dest), { recursive: true });
 
   const moment = input.moment ?? "fin";
+  // FFmpeg écrit d'abord dans un fichier temporaire unique ; ensuite on le copie sans jamais
+  // écraser (COPYFILE_EXCL) : deux appels en même temps sur le même output_path ne peuvent
+  // pas s'écraser l'un l'autre.
+  const tmp = path.join(path.dirname(dest), `.extraire-${randomUUID()}.png`);
   const args =
     moment === "fin"
       ? // On lit seulement la dernière seconde et on garde la dernière image décodée.
-        ["-v", "error", "-sseof", "-1", "-i", source, "-update", "1", "-y", dest]
+        ["-v", "error", "-sseof", "-1", "-i", source, "-update", "1", "-y", tmp]
       : moment === "debut"
-        ? ["-v", "error", "-i", source, "-frames:v", "1", "-y", dest]
-        : ["-v", "error", "-ss", String(moment), "-i", source, "-frames:v", "1", "-y", dest];
-  const r = await run(config.ffmpeg, args);
-  if (r.code !== 0 || !(await exists(dest))) {
-    if (r.code === -1) throw new ToolError("FFmpeg est introuvable. Installe-le ou règle FFMPEG dans .env.");
-    throw new ToolError(`FFmpeg n’a pas pu sortir l’image. ${r.err.slice(0, 300)}`);
+        ? ["-v", "error", "-i", source, "-frames:v", "1", "-y", tmp]
+        : ["-v", "error", "-ss", String(moment), "-i", source, "-frames:v", "1", "-y", tmp];
+  try {
+    const r = await run(config.ffmpeg, args);
+    if (r.code !== 0 || !(await exists(tmp))) {
+      if (r.code === -1) throw new ToolError("FFmpeg est introuvable. Installe-le ou règle FFMPEG dans .env.");
+      throw new ToolError(`FFmpeg n’a pas pu sortir l’image. ${r.err.slice(0, 300)}`);
+    }
+    try {
+      await copyFile(tmp, dest, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new ToolError("Ce fichier existe déjà ; choisis un nouveau nom.");
+      }
+      throw error;
+    }
+  } finally {
+    await unlink(tmp).catch(() => undefined);
   }
   const data = await readFile(dest);
   return {

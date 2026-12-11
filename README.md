@@ -4,7 +4,7 @@
 
 # 3, 2, 1… Action !
 
-> ✅ **Testé avec Claude et Kimi Work — gratuit et 100 % local.** Se branche aussi dans Kimi Code, ChatGPT Codex et Cursor avec `npm run installer`.
+> ✅ **Testé avec Claude et Kimi Work : créer une image, l’animer, la voix et le montage — gratuit et 100 % local.** Se branche aussi dans Kimi Code, ChatGPT Codex et Cursor avec `npm run installer`.
 
 **Outil MCP pour les IA compatibles — pas une application.** Il permet à une IA de transformer une image en vraie vidéo, de lui donner une voix et de monter un petit film, directement depuis une conversation.
 

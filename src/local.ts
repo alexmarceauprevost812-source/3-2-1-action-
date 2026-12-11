@@ -33,6 +33,8 @@ export type LocalAnimationInput = MediaInput & {
   format?: FormatVideo;
   /** Image de fin facultative : la vidéo part de l’image de début et finit exactement sur celle-ci. */
   fin?: MediaInput;
+  /** Brouillon rapide : petite taille et moins d’étapes, pour tester un mouvement avant la vraie version. */
+  brouillon?: boolean;
 };
 
 export type FormatVideo = "vertical" | "horizontal" | "carre";
@@ -43,6 +45,15 @@ export const TAILLES: Record<FormatVideo, { largeur: number; hauteur: number }> 
   horizontal: { largeur: 832, hauteur: 480 },
   carre: { largeur: 640, hauteur: 640 },
 };
+
+/** Mode brouillon : environ 4 fois moins de pixels et 2 fois moins d’étapes (environ 6 à 8 fois plus rapide). */
+export const TAILLES_BROUILLON: Record<FormatVideo, { largeur: number; hauteur: number }> = {
+  vertical: { largeur: 256, hauteur: 448 },
+  horizontal: { largeur: 448, hauteur: 256 },
+  carre: { largeur: 320, hauteur: 320 },
+};
+export const ETAPES = 20;
+export const ETAPES_BROUILLON = 10;
 
 /** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
 const DEFAULT_NEGATIVE =
@@ -296,8 +307,9 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
     __FRAMES__: frames,
     __FPS__: fps,
     __SEED__: seed,
-    __LARGEUR__: TAILLES[input.format ?? "vertical"].largeur,
-    __HAUTEUR__: TAILLES[input.format ?? "vertical"].hauteur,
+    __LARGEUR__: (input.brouillon ? TAILLES_BROUILLON : TAILLES)[input.format ?? "vertical"].largeur,
+    __HAUTEUR__: (input.brouillon ? TAILLES_BROUILLON : TAILLES)[input.format ?? "vertical"].hauteur,
+    __ETAPES__: input.brouillon ? ETAPES_BROUILLON : ETAPES,
   });
 
   const started = Date.now();
@@ -384,6 +396,13 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
         duree_demandee_secondes: job.input.duree,
         images: job.frames,
         images_par_seconde: job.fps,
+        ...(job.input.brouillon
+          ? {
+              brouillon: true,
+              conseil_brouillon:
+                "C’est un brouillon (petit et moins détaillé). Si le mouvement te plaît, relance avec brouillon=false pour la vraie version (le résultat sera semblable, pas identique).",
+            }
+          : {}),
       };
   return {
     data,
@@ -629,7 +648,7 @@ function prochaineAction(numero: string) {
 async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
-  job.estimation = estimationSecondes ?? Math.round(job.frames * 1.6);
+  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 6 : 1));
   jobs.set(numero, job);
   await noterTache(numero, job);
   void cleanupWhenDone(job);
@@ -681,7 +700,7 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, 
     await wait(config.comfyPollMs);
   }
   const ecoule = Math.round((Date.now() - job.started) / 1000);
-  const estimation = job.estimation ?? Math.round(job.frames * 1.6);
+  const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? 6 : 1));
   const position = await positionFile(job.promptId);
   return {
     pret: false as const,

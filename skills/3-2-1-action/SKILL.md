@@ -26,6 +26,10 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 - Appelle ensuite `recuperer_video` avec ce `numero` et `attente_secondes: 100`. Tant que `statut` vaut `en_cours`, rappelle-le simplement (suis `prochaine_action`). Une vidéo de 5 s prend souvent 2 à 4 minutes : c’est normal.
 - Ne relance jamais la même vidéo pour « vérifier », et n’annonce pas de résultat avant `statut: termine`. Le numéro reste valide même si l’outil redémarre.
 
+## Brouillon rapide
+
+Avant un clip important (une action précise, un film), propose un brouillon : `brouillon: true` donne une petite vidéo en environ 30 s au lieu de 3 min. Si le mouvement plaît, relance sans brouillon pour la vraie version.
+
 ## Scènes longues : enchaîner les clips
 
 Un clip local dure 15 s au plus. Pour une scène plus longue sans coupure :

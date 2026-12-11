@@ -129,6 +129,8 @@ describe("creer_image (Z-Image-Turbo)", () => {
       };
       expect(r.isError).toBeFalsy();
       expect(r.content.some((x) => x.type === "image")).toBe(false);
+      expect(r.content.some((x) => x.type === "resource_link")).toBe(false);
+      expect(r.content).toHaveLength(1);
       expect(await readdir(path.join(tmp, "sorties-kimi"))).toHaveLength(1);
     } finally {
       await t.close();

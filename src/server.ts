@@ -71,7 +71,8 @@ function videoContent(video: LocalVideo) {
       resource: { uri, mimeType: video.mimeType, blob: video.data.toString("base64") },
     });
   }
-  content.push({
+  // Avec IMAGE_DANS_CHAT=non (Kimi), pas de lien file:// non plus : le chemin est déjà dans le texte.
+  if (config.imageDansChat) content.push({
     type: "resource_link",
     uri,
     name: video.savedPath.split(/[\\/]/).pop(),
@@ -173,13 +174,18 @@ export function createMcpServer(): McpServer {
             ...(config.imageDansChat
               ? [{ type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType }]
               : []),
-            {
-              type: "resource_link" as const,
-              uri,
-              name: image.savedPath.split(/[\\/]/).pop() ?? "image.png",
-              mimeType: image.mimeType,
-              description: "Image créée localement par 3-2-1-action",
-            },
+            // Kimi transforme ce lien file:// en image à envoyer à son serveur, qui le refuse.
+            ...(config.imageDansChat
+              ? [
+                  {
+                    type: "resource_link" as const,
+                    uri,
+                    name: image.savedPath.split(/[\\/]/).pop() ?? "image.png",
+                    mimeType: image.mimeType,
+                    description: "Image créée localement par 3-2-1-action",
+                  },
+                ]
+              : []),
           ],
         };
       } catch (error) {

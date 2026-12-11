@@ -417,7 +417,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Monter le film",
       description:
-        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse.",
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image) et fluide (48 images/s). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse.",
       inputSchema: {
         scenes: z
           .array(
@@ -440,6 +440,7 @@ export function createMcpServer(): McpServer {
               hauteur: z.number().min(0.5).max(2).optional().describe("1 normal, 1.2 plus aigu, 0.85 plus grave."),
               vitesse: z.number().min(0.5).max(2).optional().describe("1 normal, 1.3 plus rapide."),
               volume: z.number().min(0).max(3).optional(),
+              sous_titre: z.string().max(1000).optional().describe("Texte du sous-titre pour un son fourni (audio_path). Sans lui, Whisper l’écrit tout seul."),
             }),
           )
           .max(60)
@@ -447,6 +448,8 @@ export function createMcpServer(): McpServer {
         largeur: z.number().int().min(128).max(1920).optional(),
         hauteur_video: z.number().int().min(128).max(1920).optional(),
         images_par_seconde: z.number().int().min(8).max(60).optional(),
+        sous_titres: z.boolean().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
+        fluide: z.boolean().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
         output_path: z.string().optional(),
       },
     },

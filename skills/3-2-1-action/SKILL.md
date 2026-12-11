@@ -48,7 +48,7 @@ Quand l’utilisateur demande un film ou une action précise (« il prend le bâ
 3. **Brouillon** (facultatif) : pour une action risquée, teste-la d’abord avec `brouillon: true`.
 4. **Clips** : pour chaque paire d’images clés, appelle `lancer_animation` avec `image_path` = image clé N et `image_fin_path` = image clé N+1. Le mouvement est forcé et chaque clip finit exactement où le suivant commence. Tu peux lancer tous les clips à la suite : ils attendent dans la file, puis récupère-les un par un avec `recuperer_video`.
 5. **Pauses** : pour un moment calme, utilise la même image en début et en fin.
-6. **Montage** : colle les clips dans l’ordre avec `monter_film` (même `largeur`, `hauteur_video` et `images_par_seconde` que les clips), ajoute les répliques, et donne un `output_path`.
+6. **Montage** : colle les clips dans l’ordre avec `monter_film` (même `largeur`, `hauteur_video` et `images_par_seconde` que les clips), ajoute les répliques, et donne un `output_path`. Ajoute `sous_titres: true` si l’utilisateur veut lire les répliques à l’écran, et `fluide: true` pour un mouvement plus doux (48 images/s).
 
 Prérequis : `image_fin_path` a besoin du nœud ComfyUI `Wan22FirstLastFrameToVideoLatent` (voir `workflows/README.md`, section « Début + fin »). Si le premier clip échoue en disant que ce nœud manque, ne relance pas les autres : explique à l’utilisateur comment l’installer et demande-lui la permission. S’il ne veut pas, prends le chemin de secours : enchaîne les clips avec `extraire_image` (section précédente), sans image de fin, en décrivant bien l’action de chaque clip.
 

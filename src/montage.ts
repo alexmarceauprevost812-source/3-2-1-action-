@@ -1,10 +1,11 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { config } from "./config.js";
 import { ToolError } from "./errors.js";
 import { exists, genererWav, run } from "./voix.js";
+import { ecouterFichier } from "./ecoute.js";
 
 /**
  * Monteur : colle des scènes vidéo bout à bout et place les répliques
@@ -33,6 +34,8 @@ export type Replique = {
   vitesse?: number;
   /** 1 = normal. */
   volume?: number;
+  /** Texte du sous-titre pour un son fourni (audio_path). Sinon Whisper l’écrit tout seul. */
+  sous_titre?: string;
 };
 
 export type MontageInput = {
@@ -42,7 +45,82 @@ export type MontageInput = {
   hauteur_video?: number;
   images_par_seconde?: number;
   output_path?: string;
+  /** Écrit les répliques en bas de l’image, au moment où elles sont dites. */
+  sous_titres?: boolean;
+  /** Double la cadence (ex. 24 → 48 images/s) en inventant les images intermédiaires : mouvement plus fluide. */
+  fluide?: boolean;
 };
+
+export type LigneSousTitre = { debut: number; fin: number; texte: string };
+
+/** Coupe un texte en morceaux courts (2 lignes de 38 caractères au plus) et partage le temps entre eux. */
+export function decouperSousTitre(texte: string, debut: number, fin: number, parLigne = 38): LigneSousTitre[] {
+  const mots = texte.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!mots.length || fin <= debut) return [];
+  const lignes: string[] = [];
+  let ligne = "";
+  for (const mot of mots) {
+    if (ligne && (ligne + " " + mot).length > parLigne) {
+      lignes.push(ligne);
+      ligne = mot;
+    } else {
+      ligne = ligne ? `${ligne} ${mot}` : mot;
+    }
+  }
+  if (ligne) lignes.push(ligne);
+  const blocs: string[] = [];
+  for (let i = 0; i < lignes.length; i += 2) blocs.push(lignes.slice(i, i + 2).join("\n"));
+  const total = blocs.reduce((n, b) => n + b.length, 0);
+  const sortie: LigneSousTitre[] = [];
+  let t = debut;
+  for (const b of blocs) {
+    const d = ((fin - debut) * b.length) / total;
+    sortie.push({ debut: t, fin: t + d, texte: b });
+    t += d;
+  }
+  return sortie;
+}
+
+/** Taille du texte selon l’image, et nombre de caractères qui tiennent sur une ligne. */
+export function tailleSousTitre(largeur: number, hauteur: number) {
+  return Math.max(14, Math.round(Math.min(largeur, hauteur) / 20));
+}
+export function caracteresParLigne(largeur: number, hauteur: number) {
+  const parLigne = Math.floor((largeur * 0.9) / (tailleSousTitre(largeur, hauteur) * 0.58));
+  return Math.max(16, Math.min(42, parLigne));
+}
+
+function tempsAss(s: number) {
+  const cs = Math.max(0, Math.round(s * 100));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${Math.floor(cs / 360000)}:${p(Math.floor((cs % 360000) / 6000))}:${p(Math.floor((cs % 6000) / 100))}.${p(cs % 100)}`;
+}
+
+/** Fichier de sous-titres ASS : texte blanc, contour noir, centré en bas, taille selon l’image. */
+export function versAss(lignes: LigneSousTitre[], largeur: number, hauteur: number) {
+  const taille = tailleSousTitre(largeur, hauteur);
+  const marge = Math.round(hauteur * 0.06);
+  const evenements = lignes.map((l) => {
+    const texte = l.texte.replace(/[{}]/g, "").replace(/\r?\n/g, "\\N");
+    return `Dialogue: 0,${tempsAss(l.debut)},${tempsAss(l.fin)},ST,,0,0,0,,${texte}`;
+  });
+  return [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    `PlayResX: ${largeur}`,
+    `PlayResY: ${hauteur}`,
+    "WrapStyle: 2",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    `Style: ST,Arial,${taille},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(taille / 12))},1,2,${Math.round(largeur * 0.05)},${Math.round(largeur * 0.05)},${marge},1`,
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ...evenements,
+    "",
+  ].join("\n");
+}
 
 function absoluteExisting(p: string, what: string) {
   if (!path.isAbsolute(p)) throw new ToolError(`${what} doit être un chemin absolu : ${p}`);
@@ -111,36 +189,7 @@ export async function monterFilm(input: MontageInput) {
   const tmp = path.join(os.tmpdir(), `321-montage-${randomUUID().slice(0, 8)}`);
   await mkdir(tmp, { recursive: true });
   try {
-    // 1) Les scènes, mises à la même taille et à la même cadence, puis collées.
-    const vArgs: string[] = ["-y", "-loglevel", "error"];
-    const vFiltres: string[] = [];
-    input.scenes.forEach((s, i) => {
-      vArgs.push("-i", s.video_path);
-      const f = [`[${i}:v]`];
-      const chain: string[] = [];
-      if (s.garder_secondes && s.garder_secondes > 0) chain.push(`trim=duration=${s.garder_secondes}`);
-      chain.push("setpts=PTS-STARTPTS", `fps=${fps}`);
-      chain.push(
-        `scale=${largeur}:${hauteur}:force_original_aspect_ratio=decrease`,
-        `pad=${largeur}:${hauteur}:(ow-iw)/2:(oh-ih)/2:color=black`,
-        "setsar=1",
-      );
-      if (s.figer_fin_secondes && s.figer_fin_secondes > 0) {
-        chain.push(`tpad=stop_mode=clone:stop_duration=${s.figer_fin_secondes}`);
-      }
-      vFiltres.push(`${f[0]}${chain.join(",")}[s${i}]`);
-    });
-    const concatIn = input.scenes.map((_, i) => `[s${i}]`).join("");
-    vFiltres.push(`${concatIn}concat=n=${input.scenes.length}:v=1:a=0,format=yuv420p[v]`);
-    const videoSeule = path.join(tmp, "video.mp4");
-    vArgs.push("-filter_complex", vFiltres.join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", videoSeule);
-    const v = await run(config.ffmpeg, vArgs);
-    if (v.code !== 0) {
-      throw new ToolError(`FFmpeg n’a pas réussi à coller les scènes. Installe-le avec « winget install Gyan.FFmpeg ». ${v.err.slice(-300)}`);
-    }
-    const total = await duree(videoSeule);
-
-    // 2) Les répliques : voix Piper (ou sons fournis), placées au bon moment.
+    // 1) Les répliques : voix Piper (ou sons fournis), placées au bon moment.
     const repliques = input.repliques ?? [];
     const audios: string[] = [];
     for (const [i, r] of repliques.entries()) {
@@ -163,6 +212,91 @@ export async function monterFilm(input: MontageInput) {
         throw new ToolError(`La réplique ${i + 1} n’a ni texte ni audio_path.`);
       }
     }
+
+    // 2) Les sous-titres : le texte de chaque réplique, affiché pendant qu’elle est dite.
+    let assRelatif: string | undefined;
+    let nbSousTitres = 0;
+    const sansSousTitre: number[] = [];
+    if (input.sous_titres && repliques.length) {
+      const lignes: LigneSousTitre[] = [];
+      const parLigne = caracteresParLigne(largeur, hauteur);
+      for (const [i, r] of repliques.entries()) {
+        const vitesse = r.vitesse && r.vitesse > 0 ? r.vitesse : 1;
+        const texte = (r.sous_titre ?? r.texte ?? "").trim();
+        if (texte) {
+          const d = (await duree(audios[i]!)) / vitesse;
+          lignes.push(...decouperSousTitre(texte, r.debut_secondes, r.debut_secondes + Math.max(d, 0.8), parLigne));
+          continue;
+        }
+        // Son fourni sans texte : Whisper l’écoute et donne les phrases avec leurs moments.
+        try {
+          const t = await ecouterFichier(audios[i]!);
+          for (const seg of t.segments ?? []) {
+            if (!seg.texte?.trim()) continue;
+            lignes.push(
+              ...decouperSousTitre(
+                seg.texte,
+                r.debut_secondes + seg.debut / vitesse,
+                r.debut_secondes + Math.max(seg.fin, seg.debut + 0.8) / vitesse,
+                parLigne,
+              ),
+            );
+          }
+        } catch {
+          sansSousTitre.push(i + 1);
+        }
+      }
+      if (lignes.length) {
+        lignes.sort((x, y) => x.debut - y.debut);
+        // Deux sous-titres ne se chevauchent pas : le premier s’arrête quand le suivant commence.
+        for (let i = 0; i < lignes.length - 1; i++) {
+          if (lignes[i]!.fin > lignes[i + 1]!.debut) lignes[i]!.fin = lignes[i + 1]!.debut;
+        }
+        assRelatif = "sous-titres.ass";
+        await writeFile(path.join(tmp, assRelatif), versAss(lignes, largeur, hauteur), "utf8");
+        nbSousTitres = lignes.length;
+      }
+    }
+
+    // 3) Les scènes, mises à la même taille et à la même cadence, puis collées.
+    const vArgs: string[] = ["-y", "-loglevel", "error"];
+    const vFiltres: string[] = [];
+    input.scenes.forEach((s, i) => {
+      vArgs.push("-i", s.video_path);
+      const f = [`[${i}:v]`];
+      const chain: string[] = [];
+      if (s.garder_secondes && s.garder_secondes > 0) chain.push(`trim=duration=${s.garder_secondes}`);
+      chain.push("setpts=PTS-STARTPTS", `fps=${fps}`);
+      chain.push(
+        `scale=${largeur}:${hauteur}:force_original_aspect_ratio=decrease`,
+        `pad=${largeur}:${hauteur}:(ow-iw)/2:(oh-ih)/2:color=black`,
+        "setsar=1",
+      );
+      if (s.figer_fin_secondes && s.figer_fin_secondes > 0) {
+        chain.push(`tpad=stop_mode=clone:stop_duration=${s.figer_fin_secondes}`);
+      }
+      vFiltres.push(`${f[0]}${chain.join(",")}[s${i}]`);
+    });
+    const concatIn = input.scenes.map((_, i) => `[s${i}]`).join("");
+    const fin: string[] = [];
+    // Images intermédiaires inventées par FFmpeg (avant les sous-titres, pour que le texte reste net).
+    if (input.fluide) fin.push(`minterpolate=fps=${fps * 2}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`);
+    // Chemin relatif (FFmpeg tourne dans le dossier temporaire) : pas de « C: » à échapper sous Windows.
+    if (assRelatif) fin.push(`subtitles=${assRelatif}`);
+    fin.push("format=yuv420p");
+    vFiltres.push(`${concatIn}concat=n=${input.scenes.length}:v=1:a=0,${fin.join(",")}[v]`);
+    const videoSeule = path.join(tmp, "video.mp4");
+    vArgs.push("-filter_complex", vFiltres.join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", videoSeule);
+    const v = await run(config.ffmpeg, vArgs, undefined, tmp);
+    if (v.code !== 0) {
+      if (assRelatif && /subtitles|libass|No such filter/i.test(v.err)) {
+        throw new ToolError(
+          `Ce FFmpeg ne sait pas incruster les sous-titres (il lui manque libass). Installe la version complète avec « winget install Gyan.FFmpeg », ou relance sans sous_titres. ${v.err.slice(-200)}`,
+        );
+      }
+      throw new ToolError(`FFmpeg n’a pas réussi à coller les scènes. Installe-le avec « winget install Gyan.FFmpeg ». ${v.err.slice(-300)}`);
+    }
+    const total = await duree(videoSeule);
 
     const ext = ".mp4";
     let dest: string;
@@ -216,6 +350,14 @@ export async function monterFilm(input: MontageInput) {
         scenes: input.scenes.length,
         repliques: repliques.length,
         duree_secondes: Math.round(total * 10) / 10,
+        images_par_seconde: input.fluide ? fps * 2 : fps,
+        ...(input.sous_titres ? { sous_titres: nbSousTitres } : {}),
+        ...(sansSousTitre.length
+          ? {
+              repliques_sans_sous_titre: sansSousTitre,
+              conseil: "Whisper n’a pas pu écouter ces sons : donne leur texte dans repliques[].sous_titre.",
+            }
+          : {}),
         cout: "0 $ — monté sur ton ordinateur",
       },
     };

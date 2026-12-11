@@ -40,4 +40,49 @@ describe.skipIf(!hasFfmpeg())("monter_film (avec FFmpeg réel)", () => {
     expect(streams).toContain("video,480,832");
     expect(streams).toContain("audio");
   }, 60_000);
+
+  it("sous-titres incrustés et mode fluide (48 images/s)", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "321-sous-titres-test-"));
+    const noir = path.join(tmp, "noir.mp4");
+    const son = path.join(tmp, "son.wav");
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:size=640x640:rate=24:duration=3", "-pix_fmt", "yuv420p", noir]);
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5:sample_rate=22050", son]);
+
+    process.env.SORTIE_VIDEOS = tmp;
+    const { monterFilm } = await import("../src/montage.js");
+    const out = await monterFilm({
+      scenes: [{ video_path: noir }],
+      repliques: [{ audio_path: son, debut_secondes: 0.5, sous_titre: "Trois, deux, un… Action !" }],
+      largeur: 640,
+      hauteur_video: 640,
+      sous_titres: true,
+      fluide: true,
+      output_path: path.join(tmp, "film.mp4"),
+    });
+    expect(out.info.sous_titres).toBe(1);
+    expect(out.info.images_par_seconde).toBe(48);
+    const cadence = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", out.savedPath]).toString();
+    expect(cadence).toContain("48/1");
+
+    // Luminosité maximale du bas de l’image : du texte blanc pendant la réplique, du noir après.
+    const maxBas = (t: number) => {
+      const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", out.savedPath, "-frames:v", "1", "-vf", "crop=iw:ih/4:0:ih*3/4,format=gray", "-f", "rawvideo", "-"]);
+      return raw.reduce((m, x) => Math.max(m, x), 0);
+    };
+    expect(maxBas(1.2)).toBeGreaterThan(200);
+    expect(maxBas(2.7)).toBeLessThan(40);
+  }, 60_000);
+
+  it("découpe un long sous-titre en morceaux qui se suivent", async () => {
+    const { decouperSousTitre } = await import("../src/montage.js");
+    const blocs = decouperSousTitre(
+      "Le père Noël m’a demandé de faire peur aux enfants pas sages. J’ai mis mon masque d’Halloween… et ils ont cru que j’étais un cadeau !",
+      5,
+      11,
+    );
+    expect(blocs.length).toBeGreaterThan(1);
+    expect(blocs[0]!.debut).toBe(5);
+    expect(blocs.at(-1)!.fin).toBeCloseTo(11, 5);
+    for (const b of blocs) for (const l of b.texte.split("\n")) expect(l.length).toBeLessThanOrEqual(38);
+  });
 });

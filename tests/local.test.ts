@@ -203,6 +203,19 @@ describe("moteur local (ComfyUI)", () => {
     expect(lastPrompt?.["3"].inputs.length).toBe(121); // 5 s
   }, 20_000);
 
+  it("accepte « true » en texte pour un booléen (IA avec une vieille liste d’outils)", async () => {
+    const response = await client.callTool({
+      name: "animer_image",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "brouillon en texte", format: "carre", brouillon: "true" },
+    });
+    expect(response.isError, JSON.stringify(response.content)).toBeFalsy();
+    expect(lastPrompt?.["3"].inputs.steps).toBe(12);
+    // La liste des outils annonce toujours un vrai booléen.
+    const outils = await client.listTools();
+    const animer = outils.tools.find((t) => t.name === "animer_image")!;
+    expect((animer.inputSchema.properties as Record<string, { type?: string }>).brouillon?.type).toBe("boolean");
+  }, 20_000);
+
   it("mode parallèle : lance, répond tout de suite, puis récupère la vidéo", async () => {
     const started = await client.callTool({
       name: "lancer_animation",

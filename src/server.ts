@@ -14,6 +14,19 @@ import { creerImage } from "./image.js";
 import { extraireImage } from "./extraire.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
+/**
+ * Booléen tolérant : certaines IA gardent une vieille liste d’outils en mémoire et envoient
+ * « true » ou « oui » en texte au lieu d’un vrai booléen. On accepte les deux.
+ */
+const bool = () =>
+  z.preprocess((v) => {
+    if (typeof v !== "string") return v;
+    const t = v.trim().toLowerCase();
+    if (["true", "oui", "yes", "1"].includes(t)) return true;
+    if (["false", "non", "no", "0"].includes(t)) return false;
+    return v;
+  }, z.boolean());
+
 const imageSource = {
   image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
   image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
@@ -248,15 +261,14 @@ export function createMcpServer(): McpServer {
           .max(4000)
           .describe("Décris les actions, le mouvement de caméra, le rythme et l’ambiance."),
         duree: z.number().int().min(3).max(15).default(5),
-        audio: z.boolean().default(false).describe("Mode fal.ai seulement."),
+        audio: bool().default(false).describe("Mode fal.ai seulement."),
         negative_prompt: z.string().max(1000).optional(),
         cfg_scale: z.number().min(0).max(1).default(0.5).describe("Mode fal.ai seulement."),
         format: z
           .enum(["vertical", "horizontal", "carre"])
           .default("vertical")
           .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
-        brouillon: z
-          .boolean()
+        brouillon: bool()
           .default(false)
           .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
         output_path: z
@@ -310,8 +322,7 @@ export function createMcpServer(): McpServer {
           .enum(["vertical", "horizontal", "carre"])
           .default("vertical")
           .describe("IA locale : vertical 480×832 (téléphone), horizontal 832×480 (écran large, idéal pour 2 personnages côte à côte) ou carre 640×640."),
-        brouillon: z
-          .boolean()
+        brouillon: bool()
           .default(false)
           .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
@@ -448,8 +459,8 @@ export function createMcpServer(): McpServer {
         largeur: z.number().int().min(128).max(1920).optional(),
         hauteur_video: z.number().int().min(128).max(1920).optional(),
         images_par_seconde: z.number().int().min(8).max(60).optional(),
-        sous_titres: z.boolean().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
-        fluide: z.boolean().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
+        sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
+        fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
         output_path: z.string().optional(),
       },
     },
@@ -472,8 +483,8 @@ export function createMcpServer(): McpServer {
         fichier_path: z.string().describe("Chemin absolu du son (.wav, .mp3, .flac…) ou de la vidéo (.mp4…)."),
         langue: z.string().optional().describe("Code de langue (fr par défaut, ou « auto »)."),
         modele: z.enum(["tiny", "base", "small", "medium", "large-v3"]).optional().describe("Plus gros = plus précis mais plus lent. small par défaut."),
-        mots: z.boolean().optional().describe("Donne aussi le moment de chaque mot."),
-        sous_titres_sur_video: z.boolean().optional().describe("Incruste les sous-titres dans la vidéo et la renvoie."),
+        mots: bool().optional().describe("Donne aussi le moment de chaque mot."),
+        sous_titres_sur_video: bool().optional().describe("Incruste les sous-titres dans la vidéo et la renvoie."),
         output_path: z.string().optional().describe("Chemin absolu facultatif de la vidéo sous-titrée."),
       },
     },
@@ -497,9 +508,9 @@ export function createMcpServer(): McpServer {
       inputSchema: {
         secondes: z.number().min(1).max(60).describe("Durée maximale de l’enregistrement."),
         micro: z.string().optional().describe("Nom exact du micro (voir lister_micros). Vide = micro par défaut."),
-        decompte: z.boolean().optional().describe("Bips 3, 2, 1 avant de commencer (oui par défaut)."),
-        couper_silences: z.boolean().optional().describe("Enlève le silence au début et à la fin (oui par défaut)."),
-        transcrire: z.boolean().optional().describe("Transcrit la voix avec Whisper (oui par défaut)."),
+        decompte: bool().optional().describe("Bips 3, 2, 1 avant de commencer (oui par défaut)."),
+        couper_silences: bool().optional().describe("Enlève le silence au début et à la fin (oui par défaut)."),
+        transcrire: bool().optional().describe("Transcrit la voix avec Whisper (oui par défaut)."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .wav à créer."),
       },
     },

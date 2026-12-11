@@ -47,7 +47,7 @@ export async function listerVoix() {
   });
 }
 
-export function run(cmd: string, args: string[], input?: string): Promise<{ code: number; err: string }> {
+export function run(cmd: string, args: string[], input?: string, cwd?: string): Promise<{ code: number; err: string }> {
   return new Promise((resolve) => {
     let err = "";
     let child;
@@ -57,6 +57,7 @@ export function run(cmd: string, args: string[], input?: string): Promise<{ code
       child = spawn(cmd, args, {
         windowsHide: true,
         env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+        ...(cwd ? { cwd } : {}),
       });
     } catch (error) {
       resolve({ code: -1, err: String(error) });

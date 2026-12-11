@@ -58,7 +58,7 @@ L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la p
 | `lister_micros` | Donne la liste des micros de l’ordinateur. |
 | `cloner_voix` | **Clone ta voix** à partir de 3 à 15 secondes d’enregistrement (Qwen3-TTS, local, gratuit), puis lui fait dire n’importe quel texte. Ta voix ou celle d’une personne qui a dit oui, seulement. |
 | `extraire_image` | Sort une image d’une vidéo (la dernière par défaut). Sert à **enchaîner les clips** : la fin d’une scène devient le début de la suivante. Gratuit avec FFmpeg, rien à télécharger. |
-| `monter_film` | Colle plusieurs scènes bout à bout (même taille, même cadence) et place les répliques au bon moment, avec voix, hauteur, vitesse et volume au choix. |
+| `monter_film` | Colle plusieurs scènes bout à bout (même taille, même cadence) et place les répliques au bon moment, avec voix, hauteur, vitesse et volume au choix. Options : `sous_titres` (les répliques écrites en bas de l’image) et `fluide` (48 images/s). |
 | `verifier_configuration` | Indique quels services sont configurés, sans révéler de clé. |
 
 L’outil accepte un **chemin local absolu** ou une **URL HTTPS publique**. Pour une image locale, le fichier est transmis au service de génération. Pour une vidéo, le fichier complet est transmis au modèle multimodal : l’outil ne remplace pas la vidéo par quelques captures.
@@ -91,6 +91,8 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 Chaque clip repart exactement là où le précédent finit : idéal pour un film d’une minute.
 
 **Faire un film (images clés)** : pour une action précise ou un film d’une minute, la méthode qui marche le mieux est celle des images clés. On crée une image par étape de 5 secondes avec `creer_image` (même `graine`, même description du personnage, seule la pose change), puis chaque clip va d’une image clé à la suivante avec `image_path` + `image_fin_path`. Le mouvement est forcé et les clips se suivent sans saut ; `monter_film` colle le tout. Pour coller deux vidéos différentes, un clip de raccord va de la dernière image de l’une à la première image de l’autre. Elle a besoin du nœud « début + fin » de ComfyUI (voir `workflows/README.md`) ; sans lui, on enchaîne les clips avec `extraire_image`. La méthode complète est dans `skills/3-2-1-action/SKILL.md`, que les IA suivent toutes seules.
+
+**Sous-titres et film fluide** : dans `monter_film`, `sous_titres: true` écrit chaque réplique en bas de l’image pendant qu’elle est dite (texte blanc, contour noir). Pour une réplique en texte, le sous-titre est le texte lui-même ; pour un son fourni (`audio_path`), donne `sous_titre`, sinon Whisper l’écoute et l’écrit. `fluide: true` double la cadence (24 → 48 images/s) : FFmpeg invente les images intermédiaires, sans modèle à télécharger.
 
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
 

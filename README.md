@@ -139,7 +139,7 @@ Avec `cloner_voix`, ton personnage parle **avec ta voix** sans que tu t’enregi
 | Système | Windows 11 (testé), macOS et Linux pour la voix et le montage |
 | Carte graphique | NVIDIA, 8 Go de mémoire vidéo ou plus (testé sur une RTX 5060) |
 | Espace disque | environ 25 Go (ComfyUI + modèles) |
-| Logiciels | [Node.js](https://nodejs.org) 20.19 ou plus, [Git](https://git-scm.com), [Comfy Desktop](https://www.comfy.org/download) |
+| Logiciels | [Node.js](https://nodejs.org) 22 LTS ou plus, [Git](https://git-scm.com), [Comfy Desktop](https://www.comfy.org/download) |
 | Une IA compatible MCP | Claude (application de bureau), Kimi, ChatGPT Codex ou Cursor |
 
 ### Option 1 — Ton IA l’installe pour toi

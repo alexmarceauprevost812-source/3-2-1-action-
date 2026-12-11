@@ -246,15 +246,14 @@ export interface Verification {
 
 export function verifierPrerequis(racine: string): Verification[] {
   const majeur = Number(process.versions.node.split(".")[0]);
-  const mineur = Number(process.versions.node.split(".")[1]);
-  const nodeOk = majeur > 20 || (majeur === 20 && mineur >= 19);
+  const nodeOk = majeur >= 22;
   const dist = path.join(racine, "dist", "index.js");
   const envFichier = path.join(racine, ".env");
   return [
     {
-      nom: "Node.js 20.19 ou plus",
+      nom: "Node.js 22 ou plus",
       ok: nodeOk,
-      detail: nodeOk ? `v${process.versions.node}` : `v${process.versions.node} : installe une version plus récente`,
+      detail: nodeOk ? `v${process.versions.node}` : `v${process.versions.node} : installe Node.js 22 LTS ou plus récent`,
     },
     {
       nom: "Outil compilé (dist/index.js)",

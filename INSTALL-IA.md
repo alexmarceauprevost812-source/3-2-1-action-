@@ -17,7 +17,7 @@
 - Windows 11 (macOS et Linux marchent pour le montage et les voix, mais le mode vidéo local est testé sur Windows)
 - Une carte graphique NVIDIA (testé sur une RTX 5060 de 8 Go)
 - Environ 25 Go d'espace libre (ComfyUI + modèles)
-- Node.js 20.19 ou plus récent, Git
+- Node.js 22 LTS ou plus récent, Git
 
 ## Étapes
 

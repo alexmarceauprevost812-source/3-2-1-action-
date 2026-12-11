@@ -5,7 +5,7 @@
   "description": "Outil MCP pour animer des images et comprendre des vidéos depuis une IA compatible.",
   "type": "module",
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

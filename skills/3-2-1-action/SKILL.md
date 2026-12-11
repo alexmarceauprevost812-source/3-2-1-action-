@@ -26,6 +26,15 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 - Appelle ensuite `recuperer_video` avec ce `numero` et `attente_secondes: 100`. Tant que `statut` vaut `en_cours`, rappelle-le simplement (suis `prochaine_action`). Une vidéo de 5 s prend souvent 2 à 4 minutes : c’est normal.
 - Ne relance jamais la même vidéo pour « vérifier », et n’annonce pas de résultat avant `statut: termine`. Le numéro reste valide même si l’outil redémarre.
 
+## Scènes longues : enchaîner les clips
+
+Un clip local dure 15 s au plus. Pour une scène plus longue sans coupure :
+1. Anime l’image de départ (clip 1).
+2. `extraire_image` avec `video_path` = clip 1 (moment « fin » par défaut) donne la dernière image.
+3. Anime cette image (clip 2), avec le **même format**, en décrivant la suite de l’action.
+4. Recommence au besoin, puis colle les clips dans l’ordre avec `monter_film`.
+N’utilise pas l’image de départ originale pour le clip 2 : le personnage sauterait en arrière.
+
 ## Créer une image
 
 - Quand l’utilisateur n’a pas d’image (un personnage, un décor), appelle `creer_image` avec une description précise (sujet, décor, style, lumière). L’anglais donne souvent de meilleurs résultats.

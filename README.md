@@ -57,6 +57,7 @@ L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la p
 | `enregistrer_voix` | Enregistre ta vraie voix au micro (décompte 3, 2, 1… action !), coupe les silences et la transcrit. |
 | `lister_micros` | Donne la liste des micros de l’ordinateur. |
 | `cloner_voix` | **Clone ta voix** à partir de 3 à 15 secondes d’enregistrement (Qwen3-TTS, local, gratuit), puis lui fait dire n’importe quel texte. Ta voix ou celle d’une personne qui a dit oui, seulement. |
+| `extraire_image` | Sort une image d’une vidéo (la dernière par défaut). Sert à **enchaîner les clips** : la fin d’une scène devient le début de la suivante. Gratuit avec FFmpeg, rien à télécharger. |
 | `monter_film` | Colle plusieurs scènes bout à bout (même taille, même cadence) et place les répliques au bon moment, avec voix, hauteur, vitesse et volume au choix. |
 | `verifier_configuration` | Indique quels services sont configurés, sans révéler de clé. |
 
@@ -79,6 +80,13 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 **Formats** : `format` vaut `vertical` (480 × 832, par défaut), `horizontal` (832 × 480, idéal pour deux personnages côte à côte) ou `carre` (640 × 640). Pour un film, garde le même format pour toutes les scènes et donne la même taille à `monter_film`.
 
 **Image de début + image de fin** : donne aussi `image_fin_path` à `animer_image` ou `lancer_animation`, et l’IA invente le mouvement entre les deux images. Pratique quand l’IA « oublie » de finir l’action (le chapeau qui doit vraiment tomber, le personnage qui doit vraiment se retourner). Les deux images doivent avoir le même cadrage. Ça utilise `workflows/animation-debut-fin.json` (voir `workflows/README.md`, section « Début + fin »).
+
+**Scènes longues, sans coupure** : une vidéo locale dure 15 secondes au plus. Pour aller plus loin, enchaîne les clips :
+1. anime l’image de départ (clip 1) ;
+2. `extraire_image` sort la dernière image du clip 1 ;
+3. anime cette image (clip 2), avec le même format et la suite de l’action dans le prompt ;
+4. recommence, puis colle tout avec `monter_film`.
+Chaque clip repart exactement là où le précédent finit : idéal pour un film d’une minute.
 
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
 

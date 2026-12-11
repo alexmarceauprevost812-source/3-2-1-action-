@@ -45,11 +45,11 @@ L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la p
 | Outil | Fonction |
 | --- | --- |
 | `creer_image` | Crée une image à partir d’une description (personnage, décor…), gratuitement sur ta carte graphique avec **Z-Image-Turbo** (Alibaba, Apache 2.0). Formats carré, vertical ou horizontal. L’image revient dans le chat, prête à animer. |
-| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. Avec `image_fin_path`, la vidéo finit exactement sur l’image de ton choix. |
+| `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. Avec `image_fin_path`, la vidéo finit exactement sur l’image de ton choix. Si le calcul dépasse 50 secondes, il répond avec un numéro de suivi au lieu de faire attendre l’IA. |
 | `regarder_video` | Produit un résumé, une chronologie, les mouvements, les changements de scène, les sons et les incertitudes. |
 | `questionner_video` | Répond à une question précise sur une vidéo ou un moment donné. |
 | `lancer_animation` | Démarre une animation locale en arrière-plan et répond tout de suite avec un numéro. |
-| `recuperer_video` | Va chercher la vidéo d’un numéro donné par `lancer_animation` (ou dit qu’elle n’est pas prête). |
+| `recuperer_video` | Va chercher la vidéo d’un numéro donné par `lancer_animation` ou `animer_image`. Si elle n’est pas prête, il donne le temps écoulé, le temps qui reste et un pourcentage estimé. Le numéro marche même si l’outil a redémarré. |
 | `faire_parler` | Lit un texte avec une voix locale gratuite (Piper) et, si on donne une vidéo, colle la voix dessus au bon moment. |
 | `faire_parler_personnage` | Fait parler un personnage : à partir d’**une image** et d’une voix (ta vraie voix ou un texte lu par Piper), l’IA locale anime la tête et **la bouche au rythme des mots** (talkinghead, gratuit). Le visage doit être de face. |
 | `lister_voix` | Liste les voix installées dans le dossier `voix/` et leurs locuteurs. |
@@ -81,6 +81,11 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 **Image de début + image de fin** : donne aussi `image_fin_path` à `animer_image` ou `lancer_animation`, et l’IA invente le mouvement entre les deux images. Pratique quand l’IA « oublie » de finir l’action (le chapeau qui doit vraiment tomber, le personnage qui doit vraiment se retourner). Les deux images doivent avoir le même cadrage. Ça utilise `workflows/animation-debut-fin.json` (voir `workflows/README.md`, section « Début + fin »).
 
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
+
+**Suivi des vidéos (pensé pour Kimi et les IA pressées)** : une vidéo de 5 secondes prend 2 à 4 minutes, mais certaines IA abandonnent un outil qui ne répond pas après environ une minute. Alors :
+- `animer_image` attend au plus 50 secondes (`ANIMER_ATTENTE_MAX_S`). Si la vidéo n’est pas prête, il répond avec `statut: en_cours`, un numéro et `prochaine_action` ;
+- `recuperer_video` indique où en est la vidéo (en calcul ou en attente dans la file, temps écoulé, temps qui reste, pourcentage estimé) et redit à l’IA quoi faire ensuite ;
+- les numéros sont gardés sur le disque (`Vidéos/3-2-1-action/.taches`) : même si l’IA relance l’outil en plein calcul, la vidéo se retrouve.
 
 **Démarrage automatique** : comme Tor dans un navigateur, l’outil lance ComfyUI **tout seul, caché en arrière-plan**, quand une vidéo est demandée et que ComfyUI ne répond pas. Il trouve l’installation de Comfy Desktop sans réglage, attend qu’elle soit prête (30 à 60 s la première fois), puis fait la vidéo.
 - Il l’arrête après 20 minutes sans travail (jamais pendant un calcul), ou quand l’IA ferme l’outil, pour libérer la carte graphique.
@@ -226,6 +231,7 @@ Ne publie jamais ton fichier `.env`.
 - `COMFYUI_DEMARRAGE_AUTO`, `COMFYUI_ARRET_INACTIF_MIN`, `COMFYUI_DEMARRAGE_MAX_S` : démarrage automatique de ComfyUI (voir [Mode local gratuit](#mode-local-gratuit-par-défaut)).
 - `COMFYUI_PYTHON`, `COMFYUI_MAIN`, `COMFYUI_ARGS` : pour une installation de ComfyUI autre que Comfy Desktop.
 - `COMFYUI_DOSSIER_ENTREE` : dossier `input` de ComfyUI, pour effacer l’image envoyée après chaque vidéo (facultatif).
+- `ANIMER_ATTENTE_MAX_S` : combien de secondes `animer_image` attend la vidéo avant de répondre avec un numéro de suivi (50 par défaut ; `0` = attendre jusqu’à la fin).
 - `SORTIE_VIDEOS` : dossier où les vidéos et les films sont gardés (par défaut `Vidéos/3-2-1-action`).
 - `PIPER_PYTHON`, `PIPER_VOIX` : Python qui a Piper, et voix par défaut.
 - `FFMPEG` : chemin de FFmpeg si la commande `ffmpeg` n’est pas trouvée.

@@ -63,6 +63,27 @@ beforeAll(async () => {
   await client.connect(transport);
 }, 20_000);
 
+async function serveurSansImage() {
+  const port = (faux.address() as { port: number }).port;
+  const t = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/index.js"],
+    env: {
+      ...(process.env as Record<string, string>),
+      ELECTRON_RUN_AS_NODE: "1",
+      COMFYUI_URL: `http://127.0.0.1:${port}`,
+      COMFYUI_POLL_MS: "50",
+      COMFYUI_DEMARRAGE_AUTO: "non",
+      SORTIE_VIDEOS: path.join(tmp, "sorties-kimi"),
+      IMAGE_DANS_CHAT: "non",
+    },
+    stderr: "pipe",
+  });
+  const c = new Client({ name: "test-kimi", version: "0.1.0" });
+  await c.connect(t);
+  return { c, t };
+}
+
 afterAll(async () => {
   await transport?.close();
   faux?.close();
@@ -98,4 +119,19 @@ describe("creer_image (Z-Image-Turbo)", () => {
     expect(dernierWorkflow!["8"]!.inputs.seed).toBe(42);
     expect(dernierWorkflow!["1"]!.inputs.unet_name).toBe("z_image_turbo_bf16.safetensors");
   });
+
+  it("ne met pas l’image dans la réponse quand IMAGE_DANS_CHAT=non (Kimi)", async () => {
+    const { c, t } = await serveurSansImage();
+    try {
+      const r = (await c.callTool({ name: "creer_image", arguments: { prompt: "un sapin" } })) as {
+        isError?: boolean;
+        content: Array<{ type: string }>;
+      };
+      expect(r.isError).toBeFalsy();
+      expect(r.content.some((x) => x.type === "image")).toBe(false);
+      expect(await readdir(path.join(tmp, "sorties-kimi"))).toHaveLength(1);
+    } finally {
+      await t.close();
+    }
+  }, 20_000);
 });

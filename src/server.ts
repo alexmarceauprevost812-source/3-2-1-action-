@@ -10,6 +10,7 @@ import { faireParler, listerVoix } from "./voix.js";
 import { monterFilm } from "./montage.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
+import { creerImage } from "./image.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 const imageSource = {
@@ -142,6 +143,47 @@ export function createMcpServer(): McpServer {
         },
       ],
     }),
+  );
+
+  server.registerTool(
+    "creer_image",
+    {
+      title: "Créer une image",
+      description:
+        "Crée une image à partir d’une description, gratuitement sur la carte graphique de l’utilisateur (Z-Image-Turbo dans ComfyUI, licence Apache 2.0). Bon pour fabriquer les personnages et décors d’un film, puis les animer avec animer_image. L’image revient dans la réponse et est gardée sur l’ordinateur.",
+      inputSchema: {
+        prompt: z.string().min(3).max(4000).describe("Décris l’image : sujet, décor, style, lumière. L’anglais donne souvent de meilleurs résultats."),
+        format: z.enum(["carre", "vertical", "horizontal"]).default("carre").describe("carre 1024×1024, vertical 768×1344, horizontal 1344×768."),
+        graine: z.number().int().min(0).optional().describe("Même graine + même description = même image."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif du .png à créer."),
+      },
+    },
+    async (args) => {
+      try {
+        const image = await creerImage({
+          prompt: String(args.prompt),
+          format: args.format as "carre" | "vertical" | "horizontal" | undefined,
+          graine: args.graine as number | undefined,
+          output_path: args.output_path as string | undefined,
+        });
+        const uri = pathToFileURL(image.savedPath).toString();
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(image.info, null, 2) },
+            { type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType },
+            {
+              type: "resource_link" as const,
+              uri,
+              name: image.savedPath.split(/[\\/]/).pop() ?? "image.png",
+              mimeType: image.mimeType,
+              description: "Image créée localement par 3-2-1-action",
+            },
+          ],
+        };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
   );
 
   server.registerTool(

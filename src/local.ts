@@ -74,7 +74,7 @@ function baseUrl(): string {
   return url.toString().replace(/\/$/, "");
 }
 
-async function comfy(pathname: string, init?: RequestInit): Promise<Response> {
+export async function comfy(pathname: string, init?: RequestInit): Promise<Response> {
   const envoyer = () =>
     fetch(`${baseUrl()}${pathname}`, {
       ...init,

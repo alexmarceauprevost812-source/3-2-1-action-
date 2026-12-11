@@ -149,7 +149,8 @@ describe("moteur local (ComfyUI)", () => {
     expect(content.some((c) => c.type === "resource_link")).toBe(true);
 
     // Et une copie est gardée sur le disque.
-    const saved = await readdir(path.join(tmp, "videos"));
+    // (le dossier caché .taches sert seulement au suivi)
+    const saved = (await readdir(path.join(tmp, "videos"))).filter((f) => !f.startsWith("."));
     expect(saved).toHaveLength(1);
     expect((await readFile(path.join(tmp, "videos", saved[0]))).equals(FAKE_MP4)).toBe(true);
 
@@ -237,6 +238,38 @@ describe("moteur local (ComfyUI)", () => {
       expect(encore.isError).toBe(true);
     } finally {
       await t2.close();
+    }
+  }, 30_000);
+
+  it("animer_image répond avec un numéro quand la vidéo est trop longue (Kimi)", async () => {
+    await fetch(`http://127.0.0.1:${port}/test/bloquer/1`);
+    const t3 = new StdioClientTransport({
+      command: process.execPath,
+      args: ["dist/index.js"],
+      env: { ...transportEnv, ANIMER_ATTENTE_MAX_S: "1" },
+      stderr: "pipe",
+    });
+    const c3 = new Client({ name: "test-attente-max", version: "0.1.0" });
+    await c3.connect(t3);
+    try {
+      const debut = Date.now();
+      const response = await c3.callTool({
+        name: "animer_image",
+        arguments: { image_path: path.join(tmp, "main.png"), prompt: "long", duree: 5 },
+      });
+      expect(response.isError).toBeFalsy();
+      expect(Date.now() - debut).toBeLessThan(10_000);
+      const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
+      expect(info).toMatchObject({ statut: "en_cours" });
+      expect(info.prochaine_action).toMatchObject({ outil: "recuperer_video", numero: info.numero });
+
+      await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
+      const got = await c3.callTool({ name: "recuperer_video", arguments: { numero: info.numero, attente_secondes: 5 } });
+      expect(got.isError, JSON.stringify(got.content)).toBeFalsy();
+      expect(JSON.parse((got.content as Array<{ text: string }>)[0].text).statut).toBe("termine");
+    } finally {
+      await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
+      await t3.close();
     }
   }, 30_000);
 

@@ -1,6 +1,6 @@
 ---
 name: 3-2-1-action
-description: Anime une image en vraie vidéo fluide, regarde une vidéo complète avec son audio ou répond à une question temporelle sur une vidéo. À utiliser quand la demande concerne image-vers-vidéo, mouvement, animation, cinéma, chronologie ou compréhension vidéo.
+description: Crée une image, l’anime en vraie vidéo fluide, monte un film de plusieurs clips, regarde une vidéo complète avec son audio ou répond à une question temporelle sur une vidéo. À utiliser quand la demande concerne image-vers-vidéo, mouvement, animation, cinéma, chronologie ou compréhension vidéo.
 ---
 
 # 3, 2, 1… Action !
@@ -38,6 +38,24 @@ Un clip local dure 15 s au plus. Pour une scène plus longue sans coupure :
 3. Anime cette image (clip 2), avec le **même format**, en décrivant la suite de l’action.
 4. Recommence au besoin, puis colle les clips dans l’ordre avec `monter_film`.
 N’utilise pas l’image de départ originale pour le clip 2 : le personnage sauterait en arrière.
+
+## Faire un film (méthode des images clés)
+
+Quand l’utilisateur demande un film ou une action précise (« il prend le bâton », « elle ouvre la porte »), n’enchaîne pas seulement des clips au hasard : le modèle bouge peu et dérive. Suis cette méthode, testée sur un film d’une minute :
+
+1. **Plan** : découpe l’histoire en étapes de 5 secondes et annonce-le à l’utilisateur (une ligne par étape).
+2. **Images clés** : crée une image par étape avec `creer_image`, en gardant la **même `graine`**, le même `format` et la même description du personnage et du décor. Change seulement la pose ou l’action. Montre-les à l’utilisateur avant d’animer.
+3. **Brouillon** (facultatif) : pour une action risquée, teste-la d’abord avec `brouillon: true`.
+4. **Clips** : pour chaque paire d’images clés, appelle `lancer_animation` avec `image_path` = image clé N et `image_fin_path` = image clé N+1. Le mouvement est forcé et chaque clip finit exactement où le suivant commence. Tu peux lancer tous les clips à la suite : ils attendent dans la file, puis récupère-les un par un avec `recuperer_video`.
+5. **Pauses** : pour un moment calme, utilise la même image en début et en fin.
+6. **Montage** : colle les clips dans l’ordre avec `monter_film` (même `largeur`, `hauteur_video` et `images_par_seconde` que les clips), ajoute les répliques, et donne un `output_path`.
+
+Conseils :
+- Deux images clés trop différentes (une explosion, puis une pose calme) donnent un clip où des objets disparaissent : ajoute une image clé entre les deux.
+- **Coller deux vidéos différentes** : sors la dernière image de la première (`extraire_image`) et la première image de la deuxième (`moment: "debut"`), puis fais un clip de raccord avec `image_path` et `image_fin_path`. Colle les trois avec `monter_film`.
+- Si la première vidéo finit sur un écran noir, coupe ce bout avec `garder_secondes` et prends l’image de raccord juste avant.
+- Ajoute « static camera » au prompt quand le cadrage ne doit pas bouger, et mets dans `negative_prompt` ce qui ne doit pas apparaître (glitch, text, extra hands).
+- Un film long peut être trop gros pour revenir dans la réponse de `monter_film` : il est quand même enregistré à `output_path`. Donne ce chemin à l’utilisateur.
 
 ## Créer une image
 

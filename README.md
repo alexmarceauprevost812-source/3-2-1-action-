@@ -90,6 +90,8 @@ Un workflow prêt à l’emploi pour **Wan 2.2 5B** (image vers vidéo, 480 × 8
 4. recommence, puis colle tout avec `monter_film`.
 Chaque clip repart exactement là où le précédent finit : idéal pour un film d’une minute.
 
+**Faire un film (images clés)** : pour une action précise ou un film d’une minute, la méthode qui marche le mieux est celle des images clés. On crée une image par étape de 5 secondes avec `creer_image` (même `graine`, même description du personnage, seule la pose change), puis chaque clip va d’une image clé à la suivante avec `image_path` + `image_fin_path`. Le mouvement est forcé et les clips se suivent sans saut ; `monter_film` colle le tout. Pour coller deux vidéos différentes, un clip de raccord va de la dernière image de l’une à la première image de l’autre. La méthode complète est dans `skills/3-2-1-action/SKILL.md`, que les IA suivent toutes seules.
+
 **Mode parallèle** : `lancer_animation` démarre la vidéo et répond tout de suite avec un numéro ; `recuperer_video` va la chercher quand elle est prête. Idéal pour les clips de 4 secondes et plus, ou pour enchaîner plusieurs scènes.
 
 **Suivi des vidéos (pensé pour Kimi et les IA pressées)** : une vidéo de 5 secondes prend 2 à 4 minutes, mais certaines IA abandonnent un outil qui ne répond pas après environ une minute. Alors :

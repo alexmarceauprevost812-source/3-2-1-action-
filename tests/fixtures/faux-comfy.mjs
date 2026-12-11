@@ -10,6 +10,8 @@ if (marqueur) fs.writeFileSync(marqueur, String(process.pid));
 
 const MP4 = Buffer.from("00000018667479706d703432faux-mp4-auto", "utf8");
 let polls = 0;
+// FAUX_COMFY_BLOQUER=1 : la vidéo « calcule » sans jamais finir (elle reste dans la file).
+const bloquer = process.env.FAUX_COMFY_BLOQUER === "1";
 
 // Démarre « lentement », comme le vrai ComfyUI qui charge ses nœuds.
 setTimeout(() => {
@@ -25,10 +27,10 @@ setTimeout(() => {
         if (url.pathname === "/system_stats") return json({ system: {} });
         if (url.pathname === "/upload/image") return json({ name: "img.png", subfolder: "", type: "input" });
         if (url.pathname === "/prompt") return json({ prompt_id: "auto-1" });
-        if (url.pathname === "/queue") return json({ queue_running: [], queue_pending: [] });
+        if (url.pathname === "/queue") return json({ queue_running: bloquer ? [[0, "auto-1"]] : [], queue_pending: [] });
         if (url.pathname.startsWith("/history/")) {
           polls += 1;
-          if (polls < 2) return json({});
+          if (polls < 2 || bloquer) return json({});
           return json({
             "auto-1": {
               status: { status_str: "success" },

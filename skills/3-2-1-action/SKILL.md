@@ -58,6 +58,7 @@ Conseils :
 - Si la première vidéo finit sur un écran noir, coupe ce bout avec `garder_secondes` et prends l’image de raccord juste avant.
 - Ajoute « static camera » au prompt quand le cadrage ne doit pas bouger, et mets dans `negative_prompt` ce qui ne doit pas apparaître (glitch, text, extra hands).
 - Un film long peut être trop gros pour revenir dans la réponse de `monter_film` : il est quand même enregistré à `output_path`. Donne ce chemin à l’utilisateur.
+- Un long montage (film d’une minute, mode fluide) peut répondre `statut: en_cours` avec un `numero` : appelle `recuperer_video` avec ce numéro, sans relancer `monter_film`.
 
 ## Créer une image
 

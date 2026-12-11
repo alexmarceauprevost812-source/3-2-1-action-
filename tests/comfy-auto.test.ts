@@ -175,4 +175,72 @@ describe("démarrage automatique (vrai serveur MCP)", () => {
     }
     expect(encore).toBe(false);
   }, 40_000);
+
+  it("ne ferme pas ComfyUI s'il reste une vidéo en calcul, et le reprend au redémarrage de l'outil", async () => {
+    const tmp = dossierTemp();
+    const port = await portLibre();
+    const marqueur = path.join(tmp, "faux-comfy.pid");
+    fs.writeFileSync(path.join(tmp, "wf.json"), JSON.stringify({ "1": { inputs: { image: "__IMAGE__" } }, "2": { inputs: { text: "__PROMPT__" } } }));
+    fs.writeFileSync(
+      path.join(tmp, "img.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+    const env = {
+      ...(process.env as Record<string, string>),
+      ELECTRON_RUN_AS_NODE: "1",
+      VIDEO_BACKEND: "local",
+      COMFYUI_URL: `http://127.0.0.1:${port}`,
+      COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
+      COMFYUI_POLL_MS: "50",
+      COMFYUI_PYTHON: process.execPath,
+      COMFYUI_MAIN: path.resolve("tests/fixtures/faux-comfy.mjs"),
+      COMFYUI_DEMARRAGE_AUTO: "oui",
+      COMFYUI_DEMARRAGE_MAX_S: "15",
+      FAUX_COMFY_MARQUEUR: marqueur,
+      FAUX_COMFY_BLOQUER: "1",
+      SORTIE_VIDEOS: path.join(tmp, "videos"),
+    };
+    const ouvrir = async (nom: string) => {
+      const transport = new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "pipe" });
+      const client = new Client({ name: nom, version: "0.1.0" });
+      await client.connect(transport);
+      return { client, transport };
+    };
+    const texte = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0]!.text;
+
+    try {
+      // Premier processus de l'outil : il démarre ComfyUI et lance une vidéo qui ne finit pas.
+      const a = await ouvrir("test-garder-a");
+      const lance = JSON.parse(
+        texte(await a.client.callTool({ name: "lancer_animation", arguments: { image_path: path.join(tmp, "img.png"), prompt: "longue vidéo", duree: 3 } })),
+      );
+      expect(lance.statut).toBe("en_cours");
+      await a.transport.close();
+
+      // L'outil est fermé, mais ComfyUI tourne encore : la vidéo n'est pas perdue.
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(await repond(port)).toBe(true);
+
+      // Deuxième processus : il retrouve la vidéo et reprend ce ComfyUI comme le sien.
+      const b = await ouvrir("test-garder-b");
+      try {
+        const suivi = JSON.parse(texte(await b.client.callTool({ name: "recuperer_video", arguments: { numero: lance.numero, attente_secondes: 0 } })));
+        expect(suivi.statut).toBe("en_cours");
+        const etat = JSON.parse(texte(await b.client.callTool({ name: "verifier_configuration", arguments: {} })));
+        expect(etat.demarrage_auto_comfyui.lance_par_l_outil).toBe(true);
+      } finally {
+        await b.transport.close();
+      }
+    } finally {
+      // Ménage : on arrête le faux ComfyUI resté en marche.
+      try {
+        process.kill(Number(fs.readFileSync(marqueur, "utf8")));
+      } catch {
+        // déjà arrêté
+      }
+    }
+  }, 40_000);
 });

@@ -1,4 +1,5 @@
 import { readFile, mkdir, writeFile, unlink } from "node:fs/promises";
+import { readdirSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { config } from "./config.js";
@@ -6,7 +7,7 @@ import { ToolError } from "./errors.js";
 import os from "node:os";
 import { loadMedia, type MediaInput } from "./media.js";
 import { genererWav } from "./voix.js";
-import { demarrerComfySiBesoin, noterActiviteComfy } from "./comfy-auto.js";
+import { definirGarderComfy, demarrerComfySiBesoin, noterActiviteComfy } from "./comfy-auto.js";
 
 /**
  * Moteur local : 3-2-1-action parle à ComfyUI, qui fait tourner le modèle vidéo
@@ -594,6 +595,27 @@ function fichierTache(numero: string) {
   if (!/^[a-f0-9]{12}$/.test(numero)) throw new ToolError(`Numéro de vidéo invalide : ${numero}.`);
   return path.join(dossierTaches(), `${numero}.json`);
 }
+/**
+ * Vrai s'il reste une vidéo lancée il y a moins de 2 heures et pas encore récupérée.
+ * Tant que c'est le cas, l'outil n'éteint pas ComfyUI : il garde la vidéo (et sa liste de vidéos finies).
+ */
+export function tachesRecentes(maintenant = Date.now()): boolean {
+  try {
+    const dossier = dossierTaches();
+    return readdirSync(dossier).some((f) => {
+      if (!f.endsWith(".json")) return false;
+      try {
+        return maintenant - statSync(path.join(dossier, f)).mtimeMs < 2 * 3600_000;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+definirGarderComfy(() => tachesRecentes());
+
 async function noterTache(numero: string, job: LocalJob) {
   try {
     await mkdir(dossierTaches(), { recursive: true });
@@ -620,19 +642,22 @@ async function retrouverTache(numero: string): Promise<LocalJob | undefined> {
   }
 }
 
-/** Où en est la tâche dans la file de ComfyUI : en calcul, en attente (position) ou inconnue. */
+/** La file de ComfyUI a répondu et ne connaît pas (ou plus) cette tâche. */
+const ABSENTE = "absente";
+
+/** Où en est la tâche dans la file de ComfyUI : en calcul, en attente (position), absente, ou inconnue. */
 async function positionFile(promptId: string): Promise<string | undefined> {
   const r = await comfy("/queue").catch(() => null);
   if (!r?.ok) return undefined;
   const q = (await r.json().catch(() => null)) as { queue_running?: unknown[][]; queue_pending?: unknown[][] } | null;
-  if (!q) return undefined;
+  if (!q || !Array.isArray(q.queue_running) || !Array.isArray(q.queue_pending)) return undefined;
   if (q.queue_running?.some((t) => t?.[1] === promptId)) return "en calcul sur la carte graphique";
   const attente = (q.queue_pending ?? [])
     .slice()
     .sort((a, b) => Number(a?.[0]) - Number(b?.[0]))
     .findIndex((t) => t?.[1] === promptId);
   if (attente >= 0) return `en attente (${attente + 1}${attente === 0 ? "re" : "e"} dans la file, une autre vidéo passe avant)`;
-  return undefined;
+  return ABSENTE;
 }
 
 function prochaineAction(numero: string) {
@@ -701,7 +726,25 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, 
   }
   const ecoule = Math.round((Date.now() - job.started) / 1000);
   const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? ETAPES / ETAPES_BROUILLON : 1));
-  const position = await positionFile(job.promptId);
+  let position = await positionFile(job.promptId);
+  if (position === ABSENTE) {
+    // Ni dans la file, ni dans les vidéos finies. Elle vient peut-être de finir : on revérifie une fois.
+    const file = await checkOnce(job.promptId).catch(() => null);
+    if (file) {
+      await cleanupUpload(job);
+      const video = await finishLocal(job, file);
+      await oublierTache(numero);
+      return { pret: true as const, video };
+    }
+    if ((await positionFile(job.promptId)) === ABSENTE) {
+      // ComfyUI a été redémarré pendant ou après le calcul : il a oublié cette vidéo.
+      await oublierTache(numero);
+      throw new ToolError(
+        `ComfyUI a redémarré et ne connaît plus la vidéo numéro ${numero}. Si elle avait fini, elle est peut-être dans le dossier de sortie de ComfyUI (output/video, le fichier le plus récent). Sinon, relance l’animation.`,
+      );
+    }
+    position = undefined;
+  }
   return {
     pret: false as const,
     info: {

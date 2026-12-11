@@ -7,7 +7,7 @@ import { etatDemarrageAuto } from "./comfy-auto.js";
 import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
-import { monterFilm } from "./montage.js";
+import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage } from "./image.js";
@@ -336,15 +336,22 @@ export function createMcpServer(): McpServer {
     {
       title: "Récupérer une vidéo lancée",
       description:
-        "Va chercher une vidéo lancée avec lancer_animation ou faire_parler_personnage. Attend au plus `attente_secondes` (100 max, conseillé). Si elle est prête, la vidéo revient dans la réponse. Sinon la réponse donne statut = en_cours, la progression estimée et prochaine_action : rappelle simplement recuperer_video avec le même numéro, sans relancer la vidéo. Le numéro reste valide même si l’outil a redémarré.",
+        "Va chercher une vidéo lancée avec lancer_animation, animer_image ou faire_parler_personnage, ou un film de monter_film qui prenait trop de temps. Attend au plus `attente_secondes` (100 max, conseillé). Si elle est prête, la vidéo revient dans la réponse. Sinon la réponse donne statut = en_cours, la progression estimée et prochaine_action : rappelle simplement recuperer_video avec le même numéro, sans relancer la vidéo. Le numéro reste valide même si l’outil a redémarré.",
       inputSchema: {
-        numero: z.string().describe("Le numéro donné par lancer_animation."),
+        numero: z.string().describe("Le numéro donné par lancer_animation, animer_image ou monter_film."),
         attente_secondes: z.number().int().min(0).max(100).default(100),
       },
     },
     async (args) => {
       try {
-        const out = await fetchAnimationLocal(String(args.numero), Number(args.attente_secondes ?? 100));
+        const numero = String(args.numero);
+        const attente = Number(args.attente_secondes ?? 100);
+        if (estUnMontage(numero)) {
+          const film = (await attendreMontage(numero, Math.max(0, Math.min(attente, 100))))!;
+          if (film.pret) return videoContent(film.film as never);
+          return { content: [{ type: "text" as const, text: JSON.stringify(film.info, null, 2) }] };
+        }
+        const out = await fetchAnimationLocal(numero, attente);
         if (out.pret) return videoContent(out.video);
         return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
       } catch (error) {
@@ -428,7 +435,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Monter le film",
       description:
-        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image) et fluide (48 images/s). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse.",
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image) et fluide (48 images/s). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse. Si le montage dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro jusqu’à ce que le film soit prêt, sans relancer monter_film.",
       inputSchema: {
         scenes: z
           .array(
@@ -466,7 +473,12 @@ export function createMcpServer(): McpServer {
     },
     async (args) => {
       try {
-        return videoContent((await monterFilm(args as never)) as never);
+        // Le montage part en arrière-plan : s’il dépasse le délai, on répond avec un numéro de suivi.
+        const numero = lancerMontage(args as never);
+        const attente = config.animerAttenteMaxS > 0 ? config.animerAttenteMaxS : Number.POSITIVE_INFINITY;
+        const out = (await attendreMontage(numero, attente))!;
+        if (out.pret) return videoContent(out.film as never);
+        return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }

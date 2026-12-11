@@ -85,4 +85,29 @@ describe.skipIf(!hasFfmpeg())("monter_film (avec FFmpeg réel)", () => {
     expect(blocs.at(-1)!.fin).toBeCloseTo(11, 5);
     for (const b of blocs) for (const l of b.texte.split("\n")) expect(l.length).toBeLessThanOrEqual(38);
   });
+
+  it("montage long : répond avec un numéro, puis le film se récupère", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "321-montage-suivi-test-"));
+    const clip = path.join(tmp, "clip.mp4");
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x640:rate=24:duration=4", "-pix_fmt", "yuv420p", clip]);
+    process.env.SORTIE_VIDEOS = tmp;
+    const { lancerMontage, attendreMontage, estUnMontage } = await import("../src/suivi-montage.js");
+    const numero = lancerMontage({ scenes: [{ video_path: clip }], largeur: 640, hauteur_video: 640, fluide: true, output_path: path.join(tmp, "film.mp4") });
+    expect(numero).toMatch(/^[a-f0-9]{12}$/);
+
+    // Pas d'attente : le montage n'a pas fini, on reçoit le suivi.
+    const debut = await attendreMontage(numero, 0);
+    expect(debut?.pret).toBe(false);
+    if (debut && !debut.pret) expect(debut.info.prochaine_action).toMatchObject({ outil: "recuperer_video", numero });
+
+    const fin = await attendreMontage(numero, 50);
+    expect(fin?.pret).toBe(true);
+    if (fin?.pret) expect((await stat(fin.film.savedPath)).size).toBeGreaterThan(1000);
+    // Une fois récupéré, le numéro est oublié.
+    expect(estUnMontage(numero)).toBe(false);
+
+    // Une erreur de montage revient au moment de récupérer.
+    const rate = lancerMontage({ scenes: [{ video_path: path.join(tmp, "absent.mp4") }] });
+    await expect(attendreMontage(rate, 10)).rejects.toThrow(/introuvable/);
+  }, 60_000);
 });

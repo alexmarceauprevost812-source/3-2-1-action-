@@ -265,6 +265,8 @@ type LocalJob = {
   started: number;
   /** « personnage qui parle » pour talkinghead ; absent pour une animation. */
   mode?: string;
+  /** Temps de calcul prévu, en secondes. */
+  estimation?: number;
 };
 
 /** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
@@ -547,10 +549,72 @@ export async function startAnimationLocal(input: LocalAnimationInput) {
   return registerJob(await submitLocal(input));
 }
 
+// Les tâches sont aussi notées sur le disque : si l'IA relance l'outil (nouveau processus)
+// pendant le calcul, le numéro reste valide et la vidéo peut quand même être récupérée.
+function dossierTaches() {
+  return path.join(config.outputDir, ".taches");
+}
+function fichierTache(numero: string) {
+  if (!/^[a-f0-9]{12}$/.test(numero)) throw new ToolError(`Numéro de vidéo invalide : ${numero}.`);
+  return path.join(dossierTaches(), `${numero}.json`);
+}
+async function noterTache(numero: string, job: LocalJob) {
+  try {
+    await mkdir(dossierTaches(), { recursive: true });
+    await writeFile(fichierTache(numero), JSON.stringify(job), "utf8");
+  } catch {
+    // Pas grave : la tâche reste connue en mémoire.
+  }
+}
+async function oublierTache(numero: string) {
+  jobs.delete(numero);
+  await unlink(fichierTache(numero)).catch(() => undefined);
+}
+async function retrouverTache(numero: string): Promise<LocalJob | undefined> {
+  const enMemoire = jobs.get(numero);
+  if (enMemoire) return enMemoire;
+  try {
+    const job = JSON.parse(await readFile(fichierTache(numero), "utf8")) as LocalJob;
+    if (Date.now() - job.started > config.comfyTimeoutMs + 24 * 3600_000) return undefined;
+    jobs.set(numero, job);
+    return job;
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
+    return undefined;
+  }
+}
+
+/** Où en est la tâche dans la file de ComfyUI : en calcul, en attente (position) ou inconnue. */
+async function positionFile(promptId: string): Promise<string | undefined> {
+  const r = await comfy("/queue").catch(() => null);
+  if (!r?.ok) return undefined;
+  const q = (await r.json().catch(() => null)) as { queue_running?: unknown[][]; queue_pending?: unknown[][] } | null;
+  if (!q) return undefined;
+  if (q.queue_running?.some((t) => t?.[1] === promptId)) return "en calcul sur la carte graphique";
+  const attente = (q.queue_pending ?? [])
+    .slice()
+    .sort((a, b) => Number(a?.[0]) - Number(b?.[0]))
+    .findIndex((t) => t?.[1] === promptId);
+  if (attente >= 0) return `en attente (${attente + 1}${attente === 0 ? "re" : "e"} dans la file, une autre vidéo passe avant)`;
+  return undefined;
+}
+
+function prochaineAction(numero: string) {
+  return {
+    outil: "recuperer_video",
+    numero,
+    attente_secondes: 100,
+    consigne:
+      "C’est normal que ce soit long. Rappelle recuperer_video avec ce numéro tant que statut = en_cours. Ne relance pas la vidéo et n’invente pas de résultat.",
+  };
+}
+
 async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
+  job.estimation = estimationSecondes ?? Math.round(job.frames * 1.6);
   jobs.set(numero, job);
+  await noterTache(numero, job);
   void cleanupWhenDone(job);
   // Une tâche jamais récupérée est oubliée après le délai max + 24 h, pour ne pas garder de mémoire inutile.
   setTimeout(() => jobs.delete(numero), config.comfyTimeoutMs + 24 * 3600_000).unref();
@@ -560,16 +624,21 @@ async function registerJob(job: LocalJob, estimationSecondes?: number) {
   return {
     statut: "en_cours",
     numero,
-    message: `C’est parti ! Vidéo numéro ${numero} lancée. Demande-la avec recuperer_video quand tu veux.`,
+    message: `C’est parti ! Vidéo numéro ${numero} lancée. Attends environ ${job.estimation} secondes, puis demande-la avec recuperer_video.`,
     file_attente: queue ? (queue.queue_running?.length ?? 0) + (queue.queue_pending?.length ?? 0) : undefined,
-    temps_estime_secondes: estimationSecondes ?? Math.round(job.frames * 1.6),
+    temps_estime_secondes: job.estimation,
+    prochaine_action: prochaineAction(numero),
   };
 }
 
 /** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
 export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) {
-  const job = jobs.get(numero);
-  if (!job) throw new ToolError(`Aucune vidéo numéro ${numero} dans cette session.`);
+  const job = await retrouverTache(numero);
+  if (!job) {
+    throw new ToolError(
+      `Aucune vidéo numéro ${numero} : elle a déjà été récupérée, ou elle est trop vieille. Regarde dans ${config.outputDir}.`,
+    );
+  }
   const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, 100)) * 1000;
   for (;;) {
     let file: OutputFile | null;
@@ -577,7 +646,7 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) 
       file = await checkOnce(job.promptId);
     } catch (error) {
       if (error instanceof JobFailedError) {
-        jobs.delete(numero);
+        await oublierTache(numero);
         await cleanupUpload(job);
       }
       // Coupure passagère : le numéro reste valide, on pourra redemander.
@@ -588,19 +657,30 @@ export async function fetchAnimationLocal(numero: string, attenteSecondes = 60) 
       // si le téléchargement échoue, on peut réessayer.
       await cleanupUpload(job);
       const video = await finishLocal(job, file);
-      jobs.delete(numero);
+      await oublierTache(numero);
       return { pret: true as const, video };
     }
     if (Date.now() >= deadline) break;
     await wait(config.comfyPollMs);
   }
+  const ecoule = Math.round((Date.now() - job.started) / 1000);
+  const estimation = job.estimation ?? Math.round(job.frames * 1.6);
+  const position = await positionFile(job.promptId);
   return {
     pret: false as const,
     info: {
       statut: "en_cours",
       numero,
-      ecoule_secondes: Math.round((Date.now() - job.started) / 1000),
-      message: "Pas encore prête : redemande dans une minute.",
+      etat: position ?? "en calcul",
+      ecoule_secondes: ecoule,
+      temps_estime_secondes: estimation,
+      reste_environ_secondes: Math.max(10, estimation - ecoule),
+      progression_estimee: `${Math.min(95, Math.round((100 * ecoule) / Math.max(1, estimation)))} %`,
+      message:
+        ecoule > estimation
+          ? "Pas encore prête : c’est plus long que prévu (première vidéo, ou carte graphique occupée), mais le calcul continue."
+          : "Pas encore prête : le calcul continue normalement.",
+      prochaine_action: prochaineAction(numero),
     },
   };
 }

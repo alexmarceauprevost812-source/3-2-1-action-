@@ -29,6 +29,7 @@ describe("serveur MCP réel", () => {
     expect(response.tools.map((tool) => tool.name).sort()).toEqual([
       "animer_image",
       "cloner_voix",
+      "creer_image",
       "enregistrer_voix",
       "faire_parler",
       "faire_parler_personnage",

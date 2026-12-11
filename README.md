@@ -28,7 +28,7 @@
 **Option payante facultative :** fal.ai, si tu n’as pas de carte graphique (`VIDEO_BACKEND=fal`).
 **Exception pour l’instant :** `regarder_video` et `questionner_video` passent par Google Gemini et demandent une clé `GEMINI_API_KEY`. Une version locale est prévue.
 
-Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Piper (MIT), Whisper (MIT), Qwen3-TTS (Apache 2.0).
+Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Z-Image-Turbo (Apache 2.0), Piper (MIT), Whisper (MIT), Qwen3-TTS (Apache 2.0).
 
 ## 🚀 Installation en une phrase
 
@@ -44,6 +44,7 @@ L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la p
 
 | Outil | Fonction |
 | --- | --- |
+| `creer_image` | Crée une image à partir d’une description (personnage, décor…), gratuitement sur ta carte graphique avec **Z-Image-Turbo** (Alibaba, Apache 2.0). Formats carré, vertical ou horizontal. L’image revient dans le chat, prête à animer. |
 | `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. Avec `image_fin_path`, la vidéo finit exactement sur l’image de ton choix. |
 | `regarder_video` | Produit un résumé, une chronologie, les mouvements, les changements de scène, les sons et les incertitudes. |
 | `questionner_video` | Répond à une question précise sur une vidéo ou un moment donné. |

@@ -52,3 +52,13 @@ Utilisé par l’outil `faire_parler_personnage`. Il anime la tête et la bouche
 Conseils : une image avec un visage **de face**, les deux yeux et toute la bouche visibles, bouche fermée. Ça ne fonctionne pas sur un personnage sans visage (silhouette dans une capuche). Les vidéos sortent à 25 images par seconde.
 
 Marqueurs : `__IMAGE__`, `__AUDIO__`, `__EMOTION__`, `__MOUVEMENT__`, `__SEED__`.
+
+## Créer une image (`image-zimage-turbo.json`)
+
+Utilisé par l’outil `creer_image`. Modèle : **Z-Image-Turbo** (Tongyi-MAI / Alibaba, licence Apache 2.0), 8 étapes seulement.
+
+1. Dans Comfy Desktop : **Modèles** → cherche « Z-Image-Turbo : texte vers image » → **Télécharger les ressources et ouvrir** (environ 12 Go si tu as déjà l’encodeur `qwen_3_4b`).
+2. Fichiers attendus : `z_image_turbo_bf16.safetensors` (diffusion_models), `qwen_3_4b.safetensors` (text_encoders), `ae.safetensors` (vae).
+3. C’est tout : le workflow est déjà prêt dans ce dossier.
+
+Marqueurs : `__PROMPT__`, `__LARGEUR__`, `__HAUTEUR__`, `__SEED__`. Pour un autre modèle d’image, mets `COMFYUI_WORKFLOW_IMAGE` dans `.env`.

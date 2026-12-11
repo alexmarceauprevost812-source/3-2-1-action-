@@ -30,6 +30,10 @@ export const config = {
     root,
     process.env.COMFYUI_WORKFLOW_PAROLE?.trim() || "workflows/parler-talkinghead.json",
   ),
+  comfyWorkflowImage: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW_IMAGE?.trim() || "workflows/image-zimage-turbo.json",
+  ),
   comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
   comfyPollMs: Number.parseInt(process.env.COMFYUI_POLL_MS || "2000", 10),
   localFps: Number.parseInt(process.env.LOCAL_FPS || "24", 10),
@@ -62,6 +66,7 @@ export function configurationStatus() {
       workflow: config.comfyWorkflow,
       workflow_debut_fin: config.comfyWorkflowDebutFin,
       workflow_parole: config.comfyWorkflowParole,
+      workflow_image: config.comfyWorkflowImage,
       dossier_videos: config.outputDir,
     },
     animation: {

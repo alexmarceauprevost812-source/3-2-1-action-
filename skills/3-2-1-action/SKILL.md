@@ -17,8 +17,15 @@ Appelle `verifier_configuration` si une demande échoue ou si l’utilisateur ve
 2. Transforme la demande en description précise du sujet, des actions, du mouvement de caméra, du rythme et de l’ambiance. Ne change pas l’intention de l’utilisateur.
 3. Appelle `animer_image` avec `image_path` ou `image_url`, jamais les deux. Utilise `duree: 5` sauf demande contraire.
 4. Si l’utilisateur demande un fichier local, fournis un `output_path` absolu se terminant par `.mp4` et qui n’existe pas déjà.
-5. En mode local, la génération prend plusieurs minutes : préviens l’utilisateur. La vidéo revient dans la réponse de l’outil et une copie est gardée dans `Vidéos/3-2-1-action`. Si ComfyUI ne répond pas, demande à l’utilisateur de le lancer.
+5. En mode local, la génération prend plusieurs minutes : préviens l’utilisateur. La vidéo revient dans la réponse de l’outil et une copie est gardée dans `Vidéos/3-2-1-action`. Si ComfyUI est éteint, l’outil le démarre tout seul (30 à 60 s de plus la première fois).
 6. Après succès, donne l’URL ou le fichier réellement retourné. Ne promets pas un nombre d’images par seconde non mesuré.
+
+## Créer une image
+
+- Quand l’utilisateur n’a pas d’image (un personnage, un décor), appelle `creer_image` avec une description précise (sujet, décor, style, lumière). L’anglais donne souvent de meilleurs résultats.
+- Choisis le `format` selon la suite : `horizontal` pour un film en écran large, `vertical` pour un téléphone, `carre` sinon.
+- Pour un personnage qui doit parler avec `faire_parler_personnage`, demande un visage de face, bouche fermée et bien visible.
+- Pour l’animer ensuite, passe le `fichier_local` retourné comme `image_path` à `animer_image` ou `lancer_animation`.
 
 ## Regarder ou questionner une vidéo
 

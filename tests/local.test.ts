@@ -261,6 +261,47 @@ describe("moteur local (ComfyUI)", () => {
     }
   }, 20_000);
 
+  it("aperçu puis suite : le calcul est coupé en deux sans refaire le début", async () => {
+    const avant = uploads;
+    const lance = await client.callTool({
+      name: "lancer_animation",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "aperçu", format: "carre", apercu: true, apercu_etape: "6", graine: 55, output_path: path.join(tmp, "coupe.mp4") },
+    });
+    expect(lance.isError, JSON.stringify(lance.content)).toBeFalsy();
+    const { numero } = JSON.parse((lance.content as Array<{ text: string }>)[0].text);
+    // Partie 1 : le début (0→6) et le pas d'aperçu (6→7), pas la suite.
+    expect(lastPrompt?.["70"].inputs).toMatchObject({ add_noise: "enable", noise_seed: 55, steps: 20, start_at_step: 0, end_at_step: 6, return_with_leftover_noise: "enable" });
+    expect(lastPrompt?.["71"].inputs).toMatchObject({ add_noise: "disable", start_at_step: 6, end_at_step: 7, return_with_leftover_noise: "disable" });
+    expect(lastPrompt?.["80"]).toBeUndefined();
+    const debut = JSON.stringify(lastPrompt?.["70"]);
+    const image = lastPrompt?.["60"].inputs.image;
+
+    const vu = await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 5 } });
+    expect(vu.isError, JSON.stringify(vu.content)).toBeFalsy();
+    const info = JSON.parse((vu.content as Array<{ text: string }>)[0].text);
+    expect(info).toMatchObject({ apercu: true, numero, graine: 55 });
+    expect(info.fichier_local).toBe(path.join(tmp, "coupe-apercu.mp4"));
+    expect(info.prochaine_action.si_mouvement_bon).toEqual({ outil: "continuer_animation", numero });
+
+    // Partie 2 : exactement le même début (ComfyUI le reprend de sa mémoire), puis la suite 6→fin.
+    const suite = await client.callTool({ name: "continuer_animation", arguments: { numero } });
+    expect(suite.isError, JSON.stringify(suite.content)).toBeFalsy();
+    expect(JSON.stringify(lastPrompt?.["70"])).toBe(debut);
+    expect(lastPrompt?.["60"].inputs.image).toBe(image);
+    expect(lastPrompt?.["71"]).toBeUndefined();
+    expect(lastPrompt?.["80"].inputs).toMatchObject({ add_noise: "disable", noise_seed: 55, start_at_step: 6, return_with_leftover_noise: "disable", latent_image: ["70", 0] });
+    expect(uploads).toBe(avant + 1); // une seule image envoyée pour les deux parties
+    const nouveau = JSON.parse((suite.content as Array<{ text: string }>)[0].text).numero;
+    expect(nouveau).not.toBe(numero);
+    const fin = await client.callTool({ name: "recuperer_video", arguments: { numero: nouveau, attente_secondes: 5 } });
+    const infoFin = JSON.parse((fin.content as Array<{ text: string }>)[0].text);
+    expect(infoFin).toMatchObject({ statut: "termine", suite_d_un_apercu: true, graine: 55 });
+    expect(infoFin.fichier_local).toBe(path.join(tmp, "coupe.mp4"));
+    // L'ancien numéro ne sert plus.
+    const encore = await client.callTool({ name: "continuer_animation", arguments: { numero } });
+    expect(encore.isError).toBe(true);
+  }, 30_000);
+
   it("accepte « true » en texte pour un booléen (IA avec une vieille liste d’outils)", async () => {
     const response = await client.callTool({
       name: "animer_image",

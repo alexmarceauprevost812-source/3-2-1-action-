@@ -44,6 +44,13 @@ export type LocalAnimationInput = MediaInput & {
   tir_essai?: boolean;
   /** Même graine + même description + même durée = même mouvement. */
   graine?: number;
+  /**
+   * Ajuster le tir : calcule seulement le début (jusqu’à apercu_etape), sort une vidéo d’aperçu
+   * de ce que la vraie vidéo va devenir, et s’arrête. continuer_animation reprend ensuite au même point.
+   */
+  apercu?: boolean;
+  /** Étape (sur 20) où l’aperçu est pris. Plus tôt = plus rapide mais plus flou. */
+  apercu_etape?: number;
 };
 
 export type FormatVideo = "vertical" | "horizontal" | "carre";
@@ -64,6 +71,19 @@ export const ETAPES = 20;
 export const ETAPES_BROUILLON = 12;
 /** Tir d’essai : assez d’étapes pour voir le mouvement, pas assez pour les détails. */
 export const ETAPES_ESSAI = 6;
+/** Aperçu : étape par défaut où l’on regarde ce que la vidéo va devenir (sur ETAPES). */
+export const ETAPE_APERCU = 8;
+/** Nœuds du workflow d’aperçu : la branche aperçu (partie 1) et la branche suite (partie 2). */
+const NOEUDS_APERCU = ["71", "72", "73", "74"];
+const NOEUDS_SUITE = ["80", "81", "82", "83"];
+
+/** Temps prévu : proportionnel au nombre d’étapes vraiment calculées. */
+function estimationPour(job: LocalJob): number {
+  const etapes = job.apercu
+    ? job.apercu.partie === 1 ? job.apercu.etape + 2 : ETAPES - job.apercu.etape + 1
+    : etapesPour(job.input);
+  return Math.round((job.frames * 1.6 * etapes) / ETAPES);
+}
 
 function etapesPour(input: { brouillon?: boolean; tir_essai?: boolean }): number {
   return input.tir_essai ? ETAPES_ESSAI : input.brouillon ? ETAPES_BROUILLON : ETAPES;
@@ -292,15 +312,41 @@ type LocalJob = {
   mode?: string;
   /** Temps de calcul prévu, en secondes. */
   estimation?: number;
+  /** Calcul coupé en deux : partie 1 = le début + l’aperçu, partie 2 = la suite jusqu’à la vraie vidéo. */
+  apercu?: { etape: number; partie: 1 | 2 };
 };
 
 /** Travaux lancés en arrière-plan, gardés le temps que le serveur tourne. */
 const jobs = new Map<string, LocalJob>();
 
-async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
+/**
+ * `reprise` : la suite d’un aperçu. On réutilise la même image déjà téléversée et la même graine,
+ * pour que ComfyUI reconnaisse le début du calcul et ne le refasse pas.
+ */
+async function submitLocal(
+  input: LocalAnimationInput,
+  reprise?: { uploaded: string[]; seed: number; etape: number },
+): Promise<LocalJob> {
   const debutFin = Boolean(input.fin?.chemin || input.fin?.url);
-  const workflow = await loadWorkflow(debutFin);
-  const image = await uploadImage(input);
+  const coupe = Boolean(input.apercu) || Boolean(reprise);
+  if (coupe && debutFin) {
+    throw new ToolError("L’aperçu ne marche pas encore avec une image de fin. Enlève image_fin_path, ou enlève apercu.");
+  }
+  if (coupe && (input.brouillon || input.tir_essai)) {
+    throw new ToolError("Choisis un seul mode : apercu, tir_essai ou brouillon.");
+  }
+  const etape = reprise?.etape ?? input.apercu_etape ?? ETAPE_APERCU;
+  if (coupe && !(Number.isInteger(etape) && etape >= 2 && etape <= ETAPES - 2)) {
+    throw new ToolError(`apercu_etape doit être un nombre entier entre 2 et ${ETAPES - 2}.`);
+  }
+  const workflow = coupe
+    ? await loadWorkflow(false, {
+        fichier: config.comfyWorkflowApercu,
+        marqueurs: ["__IMAGE__", "__PROMPT__", "__ETAPE_APERCU__"],
+      })
+    : await loadWorkflow(debutFin);
+  if (coupe) for (const id of reprise ? NOEUDS_APERCU : NOEUDS_SUITE) delete workflow[id];
+  const image = reprise ? reprise.uploaded[0]! : await uploadImage(input);
   let imageFin: string | undefined;
   try {
     if (debutFin) imageFin = await uploadImage(input.fin!);
@@ -311,7 +357,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   const uploaded = imageFin ? [image, imageFin] : [image];
   const fps = config.localFps;
   const frames = frameCount(input.brouillon ? Math.min(input.duree, BROUILLON_DUREE_MAX) : input.duree, fps);
-  const seed = input.graine ?? Math.floor(Math.random() * 2 ** 31);
+  const seed = reprise?.seed ?? input.graine ?? Math.floor(Math.random() * 2 ** 31);
   const prompt = fillWorkflow(workflow, {
     __IMAGE__: image,
     ...(imageFin ? { __IMAGE_FIN__: imageFin } : {}),
@@ -324,6 +370,8 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
     __LARGEUR__: TAILLES[input.format ?? "vertical"].largeur,
     __HAUTEUR__: TAILLES[input.format ?? "vertical"].hauteur,
     __ETAPES__: etapesPour(input),
+    __ETAPE_APERCU__: etape,
+    __ETAPE_APERCU_FIN__: etape + 1,
   });
 
   const started = Date.now();
@@ -334,7 +382,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   });
   if (!queued.ok) {
     const detail = await queued.text().catch(() => "");
-    for (const u of uploaded) await removeUpload(u);
+    if (!reprise) for (const u of uploaded) await removeUpload(u);
     const noeudManquant = debutFin && detail.includes("Wan22FirstLastFrameToVideoLatent");
     throw new ToolError(
       noeudManquant
@@ -344,10 +392,13 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   }
   const { prompt_id: promptId } = (await queued.json()) as { prompt_id?: string };
   if (!promptId) {
-    for (const u of uploaded) await removeUpload(u);
+    if (!reprise) for (const u of uploaded) await removeUpload(u);
     throw new ToolError("ComfyUI n’a pas renvoyé d’identifiant de tâche.");
   }
-  return { promptId, uploaded, input, frames, fps, seed, started };
+  return {
+    promptId, uploaded, input, frames, fps, seed, started,
+    ...(coupe ? { apercu: { etape, partie: reprise ? (2 as const) : (1 as const) } } : {}),
+  };
 }
 
 /** Regarde une seule fois où en est une tâche : null si elle calcule encore. */
@@ -402,9 +453,15 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
       throw new ToolError("output_path doit être un chemin absolu.");
     }
     savedPath = job.input.output_path;
+    if (job.apercu?.partie === 1) {
+      // L'aperçu ne prend pas la place de la vraie vidéo : video.mp4 → video-apercu.mp4
+      const fin = path.extname(savedPath);
+      savedPath = `${savedPath.slice(0, savedPath.length - fin.length)}-apercu${fin}`;
+    }
   } else {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
-    savedPath = path.join(config.outputDir, `action-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
+    const genre = job.apercu?.partie === 1 ? "apercu" : "action";
+    savedPath = path.join(config.outputDir, `${genre}-${stamp}-${randomUUID().slice(0, 8)}${ext}`);
   }
   await mkdir(path.dirname(savedPath), { recursive: true });
   try {
@@ -431,6 +488,15 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
                 "C’est un brouillon (plus court, un peu moins détaillé : le mouvement va plus vite que dans la vraie version). Si le mouvement te plaît, relance avec brouillon=false pour la vraie version (le résultat sera semblable, pas identique).",
             }
           : {}),
+        ...(job.apercu?.partie === 1
+          ? {
+              apercu: true,
+              apercu_etape: `${job.apercu.etape} sur ${ETAPES}`,
+              conseil_apercu:
+                "C’est un APERÇU, pas la vidéo finale : image floue, mais c’est le vrai début du vrai calcul. Regarde le mouvement (extraire_image à plusieurs moments). Bon → continuer_animation avec ce numéro : la vraie vidéo reprend au même point, sans refaire le début. Mauvais → arreter_calcul avec ce numéro, corrige la description et relance un aperçu.",
+            }
+          : {}),
+        ...(job.apercu?.partie === 2 ? { suite_d_un_apercu: true } : {}),
         ...(job.input.tir_essai
           ? {
               tir_essai: true,
@@ -706,10 +772,11 @@ function prochaineAction(numero: string) {
 async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
-  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6 * etapesPour(job.input)) / ETAPES);
+  job.estimation = estimationSecondes ?? estimationPour(job);
   jobs.set(numero, job);
   await noterTache(numero, job);
-  void cleanupWhenDone(job);
+  // Un aperçu garde son image dans ComfyUI : la suite (continuer_animation) en a besoin.
+  if (job.apercu?.partie !== 1) void cleanupWhenDone(job);
   // Une tâche jamais récupérée est oubliée après le délai max + 24 h, pour ne pas garder de mémoire inutile.
   setTimeout(() => jobs.delete(numero), config.comfyTimeoutMs + 24 * 3600_000).unref();
   const queue = await comfy("/queue").then((r) => (r.ok ? r.json() : null)).catch(() => null) as
@@ -771,6 +838,50 @@ export async function arreterCalcul(numero: string) {
 // la deuxième attend la première au lieu d'essayer d'enregistrer le même fichier une deuxième fois.
 const recuperations = new Map<string, Promise<unknown>>();
 
+/**
+ * La vidéo est prête : on l’enregistre. Pour un aperçu, on garde le numéro et l’image dans ComfyUI,
+ * parce que continuer_animation (ou arreter_calcul) s’en sert ensuite.
+ */
+async function terminer(numero: string, job: LocalJob, file: OutputFile) {
+  if (job.apercu?.partie === 1) {
+    const video = await finishLocal(job, file);
+    return {
+      ...video,
+      info: {
+        ...video.info,
+        numero,
+        prochaine_action: {
+          si_mouvement_bon: { outil: "continuer_animation", numero },
+          si_mouvement_mauvais: { outil: "arreter_calcul", numero },
+        },
+      },
+    };
+  }
+  await cleanupUpload(job);
+  const video = await finishLocal(job, file);
+  await oublierTache(numero);
+  return video;
+}
+
+/**
+ * Suite d’un aperçu jugé bon : reprend le calcul au même point (même image, même graine,
+ * mêmes réglages) et va jusqu’à la vraie vidéo. ComfyUI garde le début en mémoire tant
+ * qu’aucun autre calcul n’est passé entre les deux ; sinon il le refait (plus long, même résultat).
+ */
+export async function continuerAnimationLocal(numero: string) {
+  const job = await retrouverTache(numero);
+  if (!job) throw new ToolError(`Aucun aperçu numéro ${numero} : il est déjà continué, arrêté, ou trop vieux.`);
+  if (job.apercu?.partie !== 1) {
+    throw new ToolError(`La vidéo numéro ${numero} n’est pas un aperçu (lance-la avec apercu=true pour pouvoir la continuer).`);
+  }
+  if (!(await checkOnce(job.promptId))) {
+    throw new ToolError("L’aperçu n’a pas fini de se calculer. Récupère-le d’abord avec recuperer_video, regarde-le, puis continue.");
+  }
+  const suite = await submitLocal({ ...job.input, apercu: false }, { uploaded: job.uploaded, seed: job.seed, etape: job.apercu.etape });
+  await oublierTache(numero);
+  return registerJob(suite);
+}
+
 /** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
 export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, plafondSecondes = 100) {
   const avant = recuperations.get(numero);
@@ -807,16 +918,13 @@ async function recupererUneFois(numero: string, attenteSecondes: number, plafond
     if (file) {
       // On garde le numéro tant que la vidéo n’est pas bien enregistrée :
       // si le téléchargement échoue, on peut réessayer.
-      await cleanupUpload(job);
-      const video = await finishLocal(job, file);
-      await oublierTache(numero);
-      return { pret: true as const, video };
+      return { pret: true as const, video: await terminer(numero, job, file) };
     }
     if (Date.now() >= deadline) break;
     await wait(config.comfyPollMs);
   }
   const ecoule = Math.round((Date.now() - job.started) / 1000);
-  const estimation = job.estimation ?? Math.round((job.frames * 1.6 * etapesPour(job.input)) / ETAPES);
+  const estimation = job.estimation ?? estimationPour(job);
   let position = await positionFile(job.promptId);
   if (position === ABSENTE) {
     // Pas dans la file. Elle vient peut-être de finir : on regarde l'historique encore une fois.
@@ -824,10 +932,7 @@ async function recupererUneFois(numero: string, attenteSecondes: number, plafond
     if (vu === "oui") {
       const file = await checkOnce(job.promptId);
       if (file) {
-        await cleanupUpload(job);
-        const video = await finishLocal(job, file);
-        await oublierTache(numero);
-        return { pret: true as const, video };
+        return { pret: true as const, video: await terminer(numero, job, file) };
       }
     }
     // On n'oublie la vidéo que si ComfyUI a clairement répondu deux fois qu'il ne la connaît pas :

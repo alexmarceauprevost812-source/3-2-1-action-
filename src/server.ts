@@ -5,7 +5,7 @@ import { animateImage, type AnimationInput } from "./animation.js";
 import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
 import { etatDemarrageAuto } from "./comfy-auto.js";
-import { animateImageLocal, arreterCalcul, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
+import { animateImageLocal, arreterCalcul, continuerAnimationLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
@@ -31,6 +31,11 @@ const bool = () =>
   }, z.boolean());
 
 /** Même idée pour une graine : « 321 » en texte est accepté comme le nombre 321. */
+const entierSouple = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v),
+    z.number().int().min(min).max(max),
+  );
 const graineSouple = () =>
   z.preprocess(
     (v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v),
@@ -187,6 +192,8 @@ function localInput(args: Record<string, unknown>) {
     brouillon: Boolean(args.brouillon),
     tir_essai: Boolean(args.tir_essai),
     graine: args.graine as number | undefined,
+    apercu: Boolean(args.apercu),
+    apercu_etape: args.apercu_etape as number | undefined,
     fin:
       args.image_fin_path || args.image_fin_url
         ? { chemin: args.image_fin_path as string | undefined, url: args.image_fin_url as string | undefined }
@@ -452,6 +459,10 @@ export function createMcpServer(): McpServer {
           .default(false)
           .describe("IA locale : tir d’essai pour ajuster le tir. Calcule la vidéo au complet (même durée, même taille) en 6 étapes au lieu de 20 : floue, mais le mouvement se voit environ 3 fois plus vite. Si le mouvement est bon, relance avec tir_essai=false et la même graine ; sinon corrige la description."),
         graine: graineSouple().optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
+        apercu: bool()
+          .default(false)
+          .describe("IA locale : AJUSTER LE TIR. Calcule seulement le début de la vraie vidéo, puis en sort un aperçu flou qui montre le mouvement à venir (environ la moitié du temps d’une vidéo). Récupère-le avec recuperer_video et regarde-le. Mouvement bon → continuer_animation avec le même numéro : le calcul reprend au même point, rien n’est refait. Mouvement mauvais → arreter_calcul, corrige la description, relance. À préférer à tir_essai : l’aperçu est le vrai début de la vraie vidéo."),
+        apercu_etape: entierSouple(2, 18).optional().describe("IA locale : étape sur 20 où l’aperçu est pris (8 par défaut). Plus tôt = plus rapide mais plus flou."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },
@@ -459,11 +470,24 @@ export function createMcpServer(): McpServer {
   );
 
   server.registerTool(
+    "continuer_animation",
+    {
+      title: "Continuer après un aperçu",
+      description:
+        "Après un aperçu (lancer_animation avec apercu=true) dont le mouvement est bon : reprend le calcul au même point et va jusqu’à la vraie vidéo, avec la même image, la même graine et la même description. Répond avec un NOUVEAU numéro : appelle ensuite recuperer_video avec ce nouveau numéro. À lancer tout de suite après avoir regardé l’aperçu : si un autre calcul passe entre les deux, le début est refait (plus long, même résultat).",
+      inputSchema: {
+        numero: z.string().describe("Le numéro de l’aperçu, donné par lancer_animation."),
+      },
+    },
+    async (args) => result(() => continuerAnimationLocal(String(args.numero))),
+  );
+
+  server.registerTool(
     "arreter_calcul",
     {
       title: "Arrêter une vidéo en cours",
       description:
-        "Arrête tout de suite une vidéo lancée avec lancer_animation ou animer_image (IA locale), ou l’enlève de la file d’attente. À utiliser quand on sait déjà que le résultat sera mauvais (mauvaise description, mauvaise image), pour libérer la carte graphique sans attendre la fin. La vidéo arrêtée est perdue : son numéro n’est plus valide.",
+        "Arrête tout de suite une vidéo lancée avec lancer_animation ou animer_image (IA locale), ou l’enlève de la file d’attente. Sert aussi à abandonner un aperçu dont le mouvement est mauvais. À utiliser quand on sait déjà que le résultat sera mauvais (mauvaise description, mauvaise image), pour libérer la carte graphique sans attendre la fin. La vidéo arrêtée est perdue : son numéro n’est plus valide.",
       inputSchema: {
         numero: z.string().describe("Le numéro donné par lancer_animation ou animer_image."),
       },

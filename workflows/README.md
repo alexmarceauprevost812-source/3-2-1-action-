@@ -77,3 +77,18 @@ Utilisé par l’outil `retoucher_image`. Mêmes modèles que `creer_image` : ri
 Ce n’est pas une retouche au pixel près : toute l’image est redessinée, donc de petits détails peuvent bouger.
 
 Marqueurs : `__PROMPT__`, `__IMAGE__`, `__LARGEUR__`, `__HAUTEUR__`, `__FORCE__`, `__SEED__`. Pour un autre workflow, mets `COMFYUI_WORKFLOW_RETOUCHE` dans `.env`.
+
+## Ajuster le tir : aperçu puis suite (`animation-apercu.json`)
+
+Utilisé par `lancer_animation` avec `apercu=true`, puis par `continuer_animation`. Mêmes modèles que l’animation normale : rien à télécharger.
+
+Le calcul de 20 étapes est coupé en deux envois :
+
+1. **Aperçu** : les étapes 0 à N (N = `apercu_etape`, 8 par défaut), puis un seul pas « débruitage complet » qui montre ce que la vidéo va devenir. La vidéo d’aperçu est floue, mais c’est le vrai début du vrai calcul.
+2. **Suite** (`continuer_animation`) : les étapes N à 20. Le début est exactement le même nœud, avec les mêmes entrées : ComfyUI le reprend de sa mémoire au lieu de le refaire, tant qu’aucun autre calcul n’est passé entre les deux.
+
+Si le mouvement de l’aperçu est mauvais, `arreter_calcul` l’abandonne : on a dépensé environ la moitié du temps d’une vidéo au lieu de tout.
+
+Ce workflow utilise le sampler `euler` (et non `uni_pc`) : avec lui, couper le calcul en deux donne le même résultat qu’un calcul d’un seul coup.
+
+Marqueurs : ceux de l’animation, plus `__ETAPE_APERCU__` et `__ETAPE_APERCU_FIN__`. Les nœuds 71 à 74 sont la branche aperçu, 80 à 83 la branche suite ; l’outil enlève celle qui ne sert pas. Pour un autre workflow, mets `COMFYUI_WORKFLOW_APERCU` dans `.env`.

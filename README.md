@@ -46,7 +46,8 @@ L’IA suit les étapes de [`INSTALL-IA.md`](INSTALL-IA.md) et **te demande la p
 
 | Outil | Fonction |
 | --- | --- |
-| `creer_image` | Crée une image à partir d’une description (personnage, décor…), gratuitement sur ta carte graphique avec **Z-Image-Turbo** (Alibaba, Apache 2.0). Formats carré, vertical ou horizontal. L’image revient dans le chat, prête à animer. |
+| `creer_image` | Crée une image à partir d’une description (personnage, décor…), gratuitement sur ta carte graphique avec **Z-Image-Turbo** (Alibaba, Apache 2.0). Formats carré, vertical ou horizontal, ou une taille exacte (`largeur` + `hauteur`). Jusqu’à 4 essais d’un coup (`nombre`) et fond transparent pour un logo ou une icône (`fond_transparent`). L’image revient dans le chat, prête à animer. |
+| `retoucher_image` | Repart d’une image existante et la redessine en partie (même modèle, même carte graphique) : garder un personnage et changer une couleur, un accessoire, l’ambiance. `force` règle à quel point l’image change. |
 | `animer_image` | Génère une vidéo de 5 secondes par défaut à partir d’une image et d’une description de mouvement, gratuitement avec l’IA locale (ou fal.ai en option). Durées acceptées : 3 à 15 secondes. Avec `image_fin_path`, la vidéo finit exactement sur l’image de ton choix. Si le calcul dépasse 50 secondes, il répond avec un numéro de suivi au lieu de faire attendre l’IA. |
 | `regarder_video` | Produit un résumé, une chronologie, les mouvements, les changements de scène, les sons et les incertitudes. |
 | `questionner_video` | Répond à une question précise sur une vidéo ou un moment donné. |

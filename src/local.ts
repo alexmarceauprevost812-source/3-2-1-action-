@@ -82,7 +82,8 @@ function estimationPour(job: LocalJob): number {
   const etapes = job.apercu
     ? job.apercu.partie === 1 ? job.apercu.etape + 2 : ETAPES - job.apercu.etape + 1
     : etapesPour(job.input);
-  return Math.round((job.frames * 1.6 * etapes) / ETAPES);
+  // 1.75 s par image et par 20 étapes : mesuré sur une RTX 5060 (vidéo complète ~212 s, suite ~150 s).
+  return Math.round((job.frames * 1.75 * etapes) / ETAPES);
 }
 
 function etapesPour(input: { brouillon?: boolean; tir_essai?: boolean }): number {

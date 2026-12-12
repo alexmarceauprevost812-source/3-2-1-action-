@@ -68,7 +68,7 @@ export const config = {
   clonageModele: process.env.CLONAGE_MODELE?.trim() || "",
   /** Renvoyer l'image dans la réponse de l'outil (non pour les IA qui la refusent, ex. Kimi). */
   imageDansChat: !["non", "no", "0", "false"].includes(process.env.IMAGE_DANS_CHAT?.trim().toLowerCase() ?? ""),
-  inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "20", 10) * 1024 * 1024,
+  inlineVideoMaxBytes: Number.parseInt(process.env.VIDEO_DANS_CHAT_MAX_MB || "2", 10) * 1024 * 1024,
   maxMediaBytes:
     Number.parseInt(process.env.MAX_MEDIA_MB || "200", 10) * 1024 * 1024,
 } as const;

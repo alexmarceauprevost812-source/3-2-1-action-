@@ -87,7 +87,15 @@ export async function extraireImage(input: ExtraireInput) {
  * image. Sert à juger un mouvement d'un coup d'œil (par exemple un aperçu), sans sortir les
  * images une à une.
  */
-export type PlancheInput = { video_path: string; images?: number; output_path?: string };
+export type PlancheInput = {
+  video_path: string;
+  images?: number;
+  output_path?: string;
+  /** Nombre de colonnes (par défaut : une ou deux lignes selon le nombre d'images). */
+  colonnes?: number;
+  /** Largeur de chaque image sur la planche, en pixels (320 par défaut). */
+  largeur_image?: number;
+};
 
 export function dureeDepuisFfmpeg(texte: string): number | null {
   const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(texte);
@@ -123,7 +131,8 @@ export async function plancheContact(input: PlancheInput) {
   const duree = dureeDepuisFfmpeg(sonde.err);
   if (!duree) throw new ToolError("Impossible de lire la durée de cette vidéo.");
 
-  const colonnes = nombre <= 4 ? nombre : Math.ceil(nombre / 2);
+  const colonnes = Math.max(1, Math.min(nombre, input.colonnes ?? (nombre <= 4 ? nombre : Math.ceil(nombre / 2))));
+  const largeurImage = Math.max(64, Math.min(640, Math.round(input.largeur_image ?? 320)));
   const lignes = Math.ceil(nombre / colonnes);
   // Une image par tranche de (durée / nombre). On choisit les images par leur temps réel
   // (et pas en changeant la cadence, qui en perd une en route) : la première un peu après
@@ -134,7 +143,7 @@ export async function plancheContact(input: PlancheInput) {
   const ecart = (pas * 0.96).toFixed(3);
   const filtre =
     `select='isnan(prev_selected_t)*gte(t\\,${depart})+gte(t-prev_selected_t\\,${ecart})',` +
-    `scale=320:-2,tile=${colonnes}x${lignes}`;
+    `scale=${largeurImage}:-2,tile=${colonnes}x${lignes}`;
   const tmp = path.join(path.dirname(dest), `.planche-${randomUUID()}.jpg`);
   try {
     const r = await run(config.ffmpeg, ["-v", "error", "-i", source, "-vf", filtre, "-fps_mode", "vfr", "-frames:v", "1", "-q:v", "4", "-y", tmp]);
@@ -163,4 +172,22 @@ export async function plancheContact(input: PlancheInput) {
       moments_secondes: Array.from({ length: nombre }, (_, i) => Math.round((pas * 0.3 + i * pas * 0.96) * 100) / 100),
     },
   };
+}
+
+/** Empile des planches les unes sous les autres (une ligne par plan d'un film). */
+export async function assemblerPlanches(chemins: string[], dest: string) {
+  if (!chemins.length) throw new ToolError("Aucune planche à assembler.");
+  await mkdir(path.dirname(dest), { recursive: true });
+  if (chemins.length === 1) {
+    await copyFile(chemins[0]!, dest);
+  } else {
+    const entrees = chemins.flatMap((c) => ["-i", c]);
+    const r = await run(config.ffmpeg, [
+      "-v", "error", ...entrees,
+      "-filter_complex", `vstack=inputs=${chemins.length}`,
+      "-q:v", "4", "-y", dest,
+    ]);
+    if (r.code !== 0 || !(await exists(dest))) throw new ToolError(`FFmpeg n’a pas pu assembler les planches. ${r.err.slice(0, 300)}`);
+  }
+  return { data: await readFile(dest), savedPath: dest };
 }

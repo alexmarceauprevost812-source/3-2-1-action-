@@ -66,6 +66,16 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     };
     await writeFile(path.join(tmp, "wf.json"), JSON.stringify(workflow));
     await writeFile(path.join(tmp, "wf-fin.json"), JSON.stringify({ ...workflow, "4": { class_type: "LoadImage", inputs: { image: "__IMAGE_FIN__" } } }));
+    // Aperçu : début (70), pas d'aperçu (71) et suite (80), comme le vrai workflow.
+    const apercu = {
+      "1": { class_type: "LoadImage", inputs: { image: "__IMAGE__" } },
+      "2": { class_type: "CLIPTextEncode", inputs: { text: "__PROMPT__" } },
+      "70": { class_type: "KSamplerAdvanced", inputs: { noise_seed: "__SEED__", end_at_step: "__ETAPE_APERCU__", width: "__LARGEUR__" } },
+      "71": { class_type: "KSamplerAdvanced", inputs: { start_at_step: "__ETAPE_APERCU__", end_at_step: "__ETAPE_APERCU_FIN__" } },
+      "80": { class_type: "KSamplerAdvanced", inputs: { start_at_step: "__ETAPE_APERCU__", end_at_step: 10000 } },
+    };
+    await writeFile(path.join(tmp, "wf-apercu.json"), JSON.stringify(apercu));
+    await writeFile(path.join(tmp, "wf-apercu-fin.json"), JSON.stringify({ ...apercu, "4": { class_type: "LoadImage", inputs: { image: "__IMAGE_FIN__" } } }));
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     await writeFile(path.join(tmp, "a.png"), png);
     await writeFile(path.join(tmp, "b.png"), png);
@@ -80,6 +90,8 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
         COMFYUI_URL: `http://127.0.0.1:${port}`,
         COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
         COMFYUI_WORKFLOW_DEBUT_FIN: path.join(tmp, "wf-fin.json"),
+        COMFYUI_WORKFLOW_APERCU: path.join(tmp, "wf-apercu.json"),
+        COMFYUI_WORKFLOW_APERCU_DEBUT_FIN: path.join(tmp, "wf-apercu-fin.json"),
         COMFYUI_POLL_MS: "50",
         SORTIE_VIDEOS: path.join(tmp, "videos"),
       },
@@ -143,6 +155,83 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     const flux = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", path.join(tmp, "film.mp4")]).toString();
     expect(flux).toContain("640,640");
   }, 60_000);
+
+  /** Rappelle recuperer_video jusqu'au statut voulu. */
+  async function attendre(numero: string, statut: string) {
+    for (let i = 0; i < 30; i++) {
+      const r = (await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 5 } })) as {
+        isError?: boolean;
+        content: Array<{ type: string; text?: string; mimeType?: string }>;
+      };
+      expect(r.isError, JSON.stringify(r.content)).toBeFalsy();
+      const info = JSON.parse(r.content[0]!.text!);
+      if (info.statut === statut) return { info, r };
+      expect(info.statut).toBe("en_cours");
+    }
+    throw new Error(`jamais arrivé au statut ${statut}`);
+  }
+
+  it("aperçus d'un film : planche, correction d'un plan, puis film fini sans tout refaire", async () => {
+    const avant = prompts.length;
+    const lance = await client.callTool({
+      name: "faire_film",
+      arguments: {
+        plans: [
+          { image_path: path.join(tmp, "a.png"), prompt: "il lève la main" },
+          { image_path: path.join(tmp, "b.png"), prompt: "il prend le volant" },
+        ],
+        format: "carre",
+        apercu: true,
+        output_path: path.join(tmp, "film-apercu.mp4"),
+      },
+    });
+    expect(lance.isError, JSON.stringify(lance.content)).toBeFalsy();
+    const depart = JSON.parse((lance.content as Array<{ text: string }>)[0]!.text);
+    expect(depart).toMatchObject({ statut: "en_cours", type: "film", plans: 2, apercu: true });
+    // Deux aperçus : seulement le début et le pas d'aperçu, pas la suite.
+    expect(prompts.length).toBe(avant + 2);
+    expect(prompts[avant]!["70"].inputs.end_at_step).toBe(6);
+    expect(prompts[avant]!["80"]).toBeUndefined();
+    expect(prompts[avant]!["4"]).toBeTruthy(); // le plan 1 finit sur l'image du plan 2
+
+    // 1) La planche : une seule image, une ligne par plan.
+    const { info: v1, r: r1 } = await attendre(depart.numero, "apercus_prets");
+    expect(v1.numero).toBe(depart.numero);
+    expect(v1.plans).toHaveLength(2);
+    expect(r1.content.find((c) => c.type === "image")?.mimeType).toBe("image/jpeg");
+
+    // 2) Le plan 2 est raté : on corrige sa description, seul son aperçu est refait.
+    const corrige = await client.callTool({
+      name: "continuer_film",
+      arguments: { numero: depart.numero, corrections: [{ plan: 2, prompt: "il tourne le volant à droite" }] },
+    });
+    expect(corrige.isError, JSON.stringify(corrige.content)).toBeFalsy();
+    expect(prompts.length).toBe(avant + 3);
+    expect(prompts.at(-1)!["2"].inputs.text).toBe("il tourne le volant à droite");
+    const { info: v2 } = await attendre(depart.numero, "apercus_prets");
+    expect(v2.plans[1].prompt).toBe("il tourne le volant à droite");
+
+    // 3) Tout est bon : chaque plan reprend au point de son aperçu (la suite, pas le pas d'aperçu).
+    const fin = await client.callTool({ name: "continuer_film", arguments: { numero: depart.numero } });
+    expect(fin.isError, JSON.stringify(fin.content)).toBeFalsy();
+    expect(JSON.parse((fin.content as Array<{ text: string }>)[0]!.text).numeros_des_clips).toHaveLength(2);
+    const suites = prompts.slice(avant + 3);
+    expect(suites).toHaveLength(2);
+    for (const s of suites) {
+      expect(s["80"]).toBeTruthy();
+      expect(s["71"]).toBeUndefined();
+    }
+    // Le plan corrigé (calculé en dernier) passe en premier : ComfyUI a encore son début en mémoire.
+    expect(suites[0]!["2"].inputs.text).toBe("il tourne le volant à droite");
+
+    const { info: film } = await attendre(depart.numero, "termine");
+    expect(film).toMatchObject({ type: "film", scenes: 2 });
+    expect(film.clips).toHaveLength(2);
+
+    // Le film est fini : continuer_film ne le connaît plus.
+    const encore = await client.callTool({ name: "continuer_film", arguments: { numero: depart.numero } });
+    expect(encore.isError).toBe(true);
+  }, 90_000);
 
   it("refuse un plan sans description, avant de lancer quoi que ce soit", async () => {
     const avant = prompts.length;

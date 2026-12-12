@@ -18,8 +18,10 @@ const montages = new Map<string, Montage>();
  */
 export function lancerTravail(
   travail: (dire: (etape: string, details?: Record<string, unknown>) => void) => Promise<Film>,
+  numeroVoulu?: string,
 ): string {
-  const numero = randomUUID().replace(/-/g, "").slice(0, 12);
+  // Un film avec aperçus garde le même numéro d'une étape à l'autre (aperçus, corrections, film).
+  const numero = numeroVoulu ?? randomUUID().replace(/-/g, "").slice(0, 12);
   const m: Montage = { debut: Date.now(), fini: false, fin: Promise.resolve() };
   const dire = (etape: string, details?: Record<string, unknown>) => {
     m.etape = etape;

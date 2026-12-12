@@ -52,7 +52,47 @@ export type MontageInput = {
   fluide?: boolean;
   /** Musique de fond, avec une petite étiquette dans un coin (pochette + titre qui défile). */
   musique?: Musique;
+  /** Fondu enchaîné entre les scènes, en secondes (0 = coupe franche). Chaque fondu raccourcit le film d’autant. */
+  transition_secondes?: number;
+  /** Le film s’ouvre depuis le noir / se ferme au noir, en secondes. */
+  fondu_debut_secondes?: number;
+  fondu_fin_secondes?: number;
+  /** Titre affiché au milieu de l’image pendant les premières secondes. */
+  titre?: { texte: string; sous_titre?: string; duree_secondes?: number };
+  /** Générique de fin : quelques lignes centrées sur un écran noir ajouté après la dernière scène. */
+  generique?: { lignes: string[]; duree_secondes?: number };
 };
+
+function texteAss(t: string) {
+  return t.replace(/[{}\\]/g, "").replace(/\r?\n/g, "\\N").trim();
+}
+
+/** Lignes ASS du titre du début et du générique de fin (textes centrés, qui apparaissent et disparaissent en douceur). */
+export function cartonsAss(
+  largeur: number,
+  hauteur: number,
+  total: number,
+  titre?: MontageInput["titre"],
+  generique?: { lignes: string[]; duree: number },
+) {
+  const petit = Math.min(largeur, hauteur);
+  const lignes: string[] = [];
+  const marge = Math.round(largeur * 0.08);
+  if (titre?.texte?.trim()) {
+    const fin = Math.min(total, 0.3 + Math.max(1, Math.min(titre.duree_secondes ?? 3, 15)));
+    const sous = titre.sous_titre?.trim() ? `\\N{\\fs${Math.round(petit / 20)}\\b0}${texteAss(titre.sous_titre)}` : "";
+    lignes.push(
+      `Dialogue: 5,${tempsAss(0.3)},${tempsAss(fin)},TITRE,,${marge},${marge},0,,{\\q0\\an5\\pos(${Math.round(largeur / 2)},${Math.round(hauteur * 0.45)})\\fad(400,600)}${texteAss(titre.texte)}${sous}`,
+    );
+  }
+  if (generique?.lignes.length) {
+    const debut = Math.max(0, total - generique.duree) + 0.4;
+    lignes.push(
+      `Dialogue: 5,${tempsAss(debut)},${tempsAss(Math.max(debut + 0.5, total - 0.2))},GEN,,${marge},${marge},0,,{\\q0\\an5\\pos(${Math.round(largeur / 2)},${Math.round(hauteur / 2)})\\fad(500,500)}${generique.lignes.map(texteAss).filter(Boolean).join("\\N")}`,
+    );
+  }
+  return lignes;
+}
 
 export type Coin = "bas_gauche" | "bas_droite" | "haut_gauche" | "haut_droite";
 
@@ -178,6 +218,7 @@ export function versAss(
   largeur: number,
   hauteur: number,
   etiquette?: { lignes: string[]; taille: number; margeBasEnPlus: number },
+  cartons: string[] = [],
 ) {
   const taille = tailleSousTitre(largeur, hauteur);
   // Si l’étiquette de musique est en bas, les sous-titres montent juste au-dessus.
@@ -197,10 +238,13 @@ export function versAss(
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     `Style: ST,Arial,${taille},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(taille / 12))},1,2,${Math.round(largeur * 0.05)},${Math.round(largeur * 0.05)},${marge},1`,
     `Style: MUS,Arial,${etiquette?.taille ?? taille},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    `Style: TITRE,Arial,${Math.round(Math.min(largeur, hauteur) / 9)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(Math.min(largeur, hauteur) / 160))},2,5,0,0,0,1`,
+    `Style: GEN,Arial,${Math.round(Math.min(largeur, hauteur) / 17)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1,0,5,0,0,0,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ...(etiquette?.lignes ?? []),
+    ...cartons,
     ...evenements,
     "",
   ].join("\n");
@@ -342,6 +386,24 @@ export async function monterFilm(input: MontageInput) {
       }
     }
 
+    // Durée de chaque scène une fois coupée et figée, pour placer fondus, titre, générique et étiquette.
+    const dureesScenes: number[] = [];
+    for (const sc of input.scenes) {
+      const d = await duree(sc.video_path);
+      const garde = sc.garder_secondes && sc.garder_secondes > 0 ? Math.min(sc.garder_secondes, d || sc.garder_secondes) : d;
+      dureesScenes.push(Math.floor(garde * fps) / fps + Math.round((sc.figer_fin_secondes ?? 0) * fps) / fps);
+    }
+    const lignesGenerique = (input.generique?.lignes ?? []).map((l) => String(l).trim()).filter(Boolean).slice(0, 12);
+    const dureeGenerique = lignesGenerique.length ? Math.max(1, Math.min(input.generique?.duree_secondes ?? 4, 20)) : 0;
+    const morceaux = dureeGenerique ? [...dureesScenes, dureeGenerique] : dureesScenes;
+    let transition = Math.max(0, Math.min(input.transition_secondes ?? 0, 3));
+    if (morceaux.length < 2 || morceaux.some((d) => d <= 0)) transition = 0;
+    // Un fondu ne peut pas être plus long que la moitié de la plus courte scène.
+    if (transition > 0) transition = Math.round(Math.min(transition, Math.min(...morceaux) / 2 - 1 / fps) * fps) / fps;
+    if (transition < 2 / fps) transition = 0;
+    const prevu = morceaux.reduce((n, d) => n + d, 0) - transition * (morceaux.length - 1);
+    const cartons = cartonsAss(largeur, hauteur, Math.max(prevu, 1), input.titre, dureeGenerique ? { lignes: lignesGenerique, duree: dureeGenerique } : undefined);
+
     // 2 bis) La musique de fond et son étiquette (pochette + titre) dans un coin.
     const musique = input.musique;
     let pochette: { x: number; y: number; cote: number } | undefined;
@@ -355,12 +417,6 @@ export async function monterFilm(input: MontageInput) {
       }
       const texte = [musique.titre?.trim(), musique.artiste?.trim()].filter(Boolean).join(" · ");
       if (texte) {
-        // La durée exacte du film n’est connue qu’après le collage : on la calcule à partir des scènes.
-        let prevu = 0;
-        for (const sc of input.scenes) {
-          const d = await duree(sc.video_path);
-          prevu += (sc.garder_secondes && sc.garder_secondes > 0 ? Math.min(sc.garder_secondes, d || sc.garder_secondes) : d) + (sc.figer_fin_secondes ?? 0);
-        }
         const coin = musique.coin ?? "bas_gauche";
         const e = etiquetteAss(largeur, hauteur, coin, Boolean(musique.pochette_path), `♪ ${texte}`, Math.max(prevu, 1) + 1);
         etiquette = {
@@ -371,9 +427,9 @@ export async function monterFilm(input: MontageInput) {
         if (musique.pochette_path) pochette = { ...e.place.pochette, cote: e.place.cote };
       }
     }
-    if (lignesSousTitres.length || etiquette) {
+    if (lignesSousTitres.length || etiquette || cartons.length) {
       assRelatif = "sous-titres.ass";
-      await writeFile(path.join(tmp, assRelatif), versAss(lignesSousTitres, largeur, hauteur, etiquette), "utf8");
+      await writeFile(path.join(tmp, assRelatif), versAss(lignesSousTitres, largeur, hauteur, etiquette, cartons), "utf8");
     }
 
     // 3) Les scènes, mises à la même taille et à la même cadence, puis collées.
@@ -393,19 +449,45 @@ export async function monterFilm(input: MontageInput) {
       if (s.figer_fin_secondes && s.figer_fin_secondes > 0) {
         chain.push(`tpad=stop_mode=clone:stop_duration=${s.figer_fin_secondes}`);
       }
+      chain.push("format=yuv420p");
       vFiltres.push(`${f[0]}${chain.join(",")}[s${i}]`);
     });
-    const concatIn = input.scenes.map((_, i) => `[s${i}]`).join("");
+    let entrees = input.scenes.length;
+    const etiquettes = input.scenes.map((_, i) => `[s${i}]`);
+    if (dureeGenerique) {
+      // Écran noir du générique, traité comme une dernière scène.
+      vArgs.push("-f", "lavfi", "-i", `color=c=black:s=${largeur}x${hauteur}:r=${fps}:d=${dureeGenerique}`);
+      vFiltres.push(`[${entrees}:v]fps=${fps},setsar=1,format=yuv420p[sgen]`);
+      etiquettes.push("[sgen]");
+      entrees += 1;
+    }
+    if (transition > 0) {
+      // Fondus enchaînés : chaque scène se mélange à la suivante pendant « transition » secondes.
+      let avant = etiquettes[0]!;
+      let cumul = 0;
+      for (let i = 1; i < etiquettes.length; i++) {
+        cumul += morceaux[i - 1]!;
+        const decalage = Math.max(0, cumul - i * transition);
+        const sortie = i === etiquettes.length - 1 ? "[joint]" : `[x${i}]`;
+        vFiltres.push(`${avant}${etiquettes[i]}xfade=transition=fade:duration=${transition.toFixed(3)}:offset=${decalage.toFixed(3)}${sortie}`);
+        avant = sortie;
+      }
+    } else {
+      vFiltres.push(`${etiquettes.join("")}concat=n=${etiquettes.length}:v=1:a=0[joint]`);
+    }
+    const suite: string[] = [];
     // Images intermédiaires inventées par FFmpeg (avant le texte, pour qu’il reste net).
-    const fluide = input.fluide ? `,minterpolate=fps=${fps * 2}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1` : "";
-    vFiltres.push(`${concatIn}concat=n=${input.scenes.length}:v=1:a=0${fluide}[colle]`);
+    if (input.fluide) suite.push(`minterpolate=fps=${fps * 2}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`);
+    const ouverture = Math.max(0, Math.min(input.fondu_debut_secondes ?? 0, 10, prevu / 2));
+    const fermeture = Math.max(0, Math.min(input.fondu_fin_secondes ?? 0, 10, prevu / 2));
+    vFiltres.push(`[joint]${suite.length ? suite.join(",") : "null"}[colle]`);
     let courant = "[colle]";
     const fin: string[] = [];
     // Chemin relatif (FFmpeg tourne dans le dossier temporaire) : pas de « C: » à échapper sous Windows.
     // Le fond de l’étiquette et les textes d’abord, la pochette par-dessus ensuite.
     if (assRelatif) fin.push(`subtitles=${assRelatif}`);
     if (pochette && musique?.pochette_path) {
-      const n = input.scenes.length;
+      const n = entrees;
       vArgs.push("-i", musique.pochette_path);
       vFiltres.push(`[${n}:v]scale=${pochette.cote}:${pochette.cote}:force_original_aspect_ratio=increase,crop=${pochette.cote}:${pochette.cote},setsar=1[pochette]`);
       vFiltres.push(`${courant}${fin.length ? fin.join(",") : "null"}[fond]`);
@@ -413,6 +495,9 @@ export async function monterFilm(input: MontageInput) {
       courant = "[avecpochette]";
       fin.length = 0;
     }
+    // Les fondus d’ouverture et de fermeture viennent en dernier : les textes et l’étiquette fondent avec l’image.
+    if (ouverture > 0) fin.push(`fade=t=in:st=0:d=${ouverture.toFixed(3)}`);
+    if (fermeture > 0 && prevu > 0) fin.push(`fade=t=out:st=${Math.max(0, prevu - fermeture).toFixed(3)}:d=${fermeture.toFixed(3)}`);
     fin.push("format=yuv420p");
     vFiltres.push(`${courant}${fin.join(",")}[v]`);
     const videoSeule = path.join(tmp, "video.mp4");
@@ -505,6 +590,9 @@ export async function monterFilm(input: MontageInput) {
         duree_secondes: Math.round(total * 10) / 10,
         images_par_seconde: input.fluide ? fps * 2 : fps,
         ...(input.sous_titres ? { sous_titres: nbSousTitres } : {}),
+        ...(transition > 0 ? { transition_secondes: Math.round(transition * 100) / 100 } : {}),
+        ...(input.titre?.texte?.trim() ? { titre: input.titre.texte.trim() } : {}),
+        ...(dureeGenerique ? { generique_secondes: dureeGenerique } : {}),
         ...(musique
           ? {
               musique: {

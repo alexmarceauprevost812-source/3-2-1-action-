@@ -42,6 +42,7 @@ describe("serveur MCP réel", () => {
       "questionner_video",
       "recuperer_video",
       "regarder_video",
+    "retoucher_image",
       "transcrire",
       "verifier_configuration",
     ]);

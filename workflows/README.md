@@ -63,3 +63,17 @@ Utilisé par l’outil `creer_image`. Modèle : **Z-Image-Turbo** (Tongyi-MAI / 
 3. C’est tout : le workflow est déjà prêt dans ce dossier.
 
 Marqueurs : `__PROMPT__`, `__LARGEUR__`, `__HAUTEUR__`, `__SEED__`. Pour un autre modèle d’image, mets `COMFYUI_WORKFLOW_IMAGE` dans `.env`.
+
+Options de `creer_image` (aucun modèle de plus à télécharger) :
+
+- `nombre` : jusqu’à 4 essais d’un coup, chacun avec sa graine (graine, graine+1…).
+- `largeur` + `hauteur` : taille finale exacte, par exemple 256 × 256 pour une icône. Le modèle dessine en grand aux mêmes proportions, puis l’image est ramenée à la bonne taille.
+- `fond_transparent` : enlève le fond uni autour du sujet (PNG transparent). Une zone de la même couleur enfermée dans le sujet est gardée.
+
+## Retoucher une image (`image-zimage-retouche.json`)
+
+Utilisé par l’outil `retoucher_image`. Mêmes modèles que `creer_image` : rien à télécharger de plus. L’image de départ est envoyée à ComfyUI, puis redessinée en partie ; `force` (0.1 à 1) règle à quel point elle change.
+
+Ce n’est pas une retouche au pixel près : toute l’image est redessinée, donc de petits détails peuvent bouger.
+
+Marqueurs : `__PROMPT__`, `__IMAGE__`, `__LARGEUR__`, `__HAUTEUR__`, `__FORCE__`, `__SEED__`. Pour un autre workflow, mets `COMFYUI_WORKFLOW_RETOUCHE` dans `.env`.

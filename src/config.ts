@@ -34,6 +34,10 @@ export const config = {
     root,
     process.env.COMFYUI_WORKFLOW_IMAGE?.trim() || "workflows/image-zimage-turbo.json",
   ),
+  comfyWorkflowRetouche: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW_RETOUCHE?.trim() || "workflows/image-zimage-retouche.json",
+  ),
   comfyTimeoutMs: Number.parseFloat(process.env.COMFYUI_TIMEOUT_MIN || "30") * 60_000,
   /** animer_image attend la vidéo au plus ce temps ; ensuite il répond avec un numéro de suivi (0 = attendre jusqu'à la fin). */
   animerAttenteMaxS: Math.max(0, Number.parseFloat(process.env.ANIMER_ATTENTE_MAX_S || "50") || 0),

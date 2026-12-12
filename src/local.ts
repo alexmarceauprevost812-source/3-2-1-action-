@@ -169,7 +169,7 @@ async function loadWorkflow(
   }
 }
 
-async function uploadImage(input: MediaInput): Promise<string> {
+export async function uploadImage(input: MediaInput): Promise<string> {
   const media = await loadMedia(input, "image");
   const form = new FormData();
   const ext = path.extname(media.name) || ".png";
@@ -440,7 +440,7 @@ async function cleanupUpload(job: LocalJob) {
   for (const u of job.uploaded) await removeUpload(u);
 }
 
-async function removeUpload(uploaded: string) {
+export async function removeUpload(uploaded: string) {
   if (!config.comfyInputDir) return;
   const target = path.resolve(config.comfyInputDir, uploaded);
   if (!target.startsWith(path.resolve(config.comfyInputDir) + path.sep)) return;

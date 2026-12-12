@@ -12,7 +12,7 @@ import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js
 import { lancerFilm } from "./film.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
-import { creerImage } from "./image.js";
+import { creerImage, retoucherImage } from "./image.js";
 import { SIGNATURE } from "./signature.js";
 import { extraireImage } from "./extraire.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
@@ -245,48 +245,76 @@ export function createMcpServer(): McpServer {
     }),
   );
 
+  /** Réponse commune de creer_image et retoucher_image : le résumé, puis chaque image. */
+  const reponseImages = (
+    r: { info: unknown; images: Array<{ data: Buffer; mimeType: string; savedPath: string }> },
+    description: string,
+  ) => ({
+    content: [
+      { type: "text" as const, text: JSON.stringify(r.info, null, 2) },
+      // Kimi transforme un lien file:// en image à envoyer à son serveur, qui le refuse :
+      // avec IMAGE_DANS_CHAT=non, seul le résumé revient.
+      ...(config.imageDansChat
+        ? r.images.flatMap((image) => [
+            { type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType },
+            {
+              type: "resource_link" as const,
+              uri: pathToFileURL(image.savedPath).toString(),
+              name: image.savedPath.split(/[\\/]/).pop() ?? "image.png",
+              mimeType: image.mimeType,
+              description,
+            },
+          ])
+        : []),
+    ],
+  });
+
+  const optionsImage = {
+    nombre: z.number().int().min(1).max(4).default(1).describe("Combien d’essais d’un coup (1 à 4), pour choisir le meilleur. Chaque essai a sa graine : graine, graine+1, graine+2…"),
+    largeur: z.number().int().min(16).max(4096).optional().describe("Largeur finale exacte en pixels (avec hauteur). Ex. 256 × 256 pour une icône. L’image est calculée en grand puis ramenée à cette taille."),
+    hauteur: z.number().int().min(16).max(4096).optional().describe("Hauteur finale exacte en pixels (avec largeur)."),
+    fond_transparent: bool().default(false).describe("Oui : enlève le fond autour du sujet (PNG transparent, pour un logo ou une icône). Demande un fond uni dans la description, ex. « plain solid black background »."),
+    graine: z.number().int().min(0).max(2147483647).optional().describe("Même graine + même description = même image."),
+    output_path: z.string().optional().describe("Chemin absolu facultatif du .png à créer."),
+  };
+
   server.registerTool(
     "creer_image",
     {
       title: "Créer une image",
       description:
-        "Crée une image à partir d’une description, gratuitement sur la carte graphique de l’utilisateur (Z-Image-Turbo dans ComfyUI, licence Apache 2.0). Bon pour fabriquer les personnages et décors d’un film, puis les animer avec animer_image. L’image revient dans la réponse et est gardée sur l’ordinateur.",
+        "Crée une image à partir d’une description, gratuitement sur la carte graphique de l’utilisateur (Z-Image-Turbo dans ComfyUI, licence Apache 2.0). Bon pour fabriquer les personnages et décors d’un film, un logo ou une icône. Options : nombre (jusqu’à 4 essais d’un coup), largeur + hauteur (taille finale exacte), fond_transparent. Les images reviennent dans la réponse et sont gardées sur l’ordinateur. Le tout premier appel charge le modèle (1 à 2 minutes), les suivants prennent environ 20 secondes.",
       inputSchema: {
         prompt: z.string().min(3).max(4000).describe("Décris l’image : sujet, décor, style, lumière. L’anglais donne souvent de meilleurs résultats."),
-        format: z.enum(["carre", "vertical", "horizontal"]).default("carre").describe("carre 1024×1024, vertical 768×1344, horizontal 1344×768."),
-        graine: z.number().int().min(0).max(2147483647).optional().describe("Même graine + même description = même image."),
-        output_path: z.string().optional().describe("Chemin absolu facultatif du .png à créer."),
+        format: z.enum(["carre", "vertical", "horizontal"]).default("carre").describe("carre 1024×1024, vertical 768×1344, horizontal 1344×768. Ignoré si largeur et hauteur sont données."),
+        ...optionsImage,
       },
     },
     async (args) => {
       try {
-        const image = await creerImage({
-          prompt: String(args.prompt),
-          format: args.format as "carre" | "vertical" | "horizontal" | undefined,
-          graine: args.graine as number | undefined,
-          output_path: args.output_path as string | undefined,
-        });
-        const uri = pathToFileURL(image.savedPath).toString();
-        return {
-          content: [
-            { type: "text" as const, text: JSON.stringify(image.info, null, 2) },
-            ...(config.imageDansChat
-              ? [{ type: "image" as const, data: image.data.toString("base64"), mimeType: image.mimeType }]
-              : []),
-            // Kimi transforme ce lien file:// en image à envoyer à son serveur, qui le refuse.
-            ...(config.imageDansChat
-              ? [
-                  {
-                    type: "resource_link" as const,
-                    uri,
-                    name: image.savedPath.split(/[\\/]/).pop() ?? "image.png",
-                    mimeType: image.mimeType,
-                    description: "Image créée localement par 3-2-1-action",
-                  },
-                ]
-              : []),
-          ],
-        };
+        return reponseImages(await creerImage(args as never), "Image créée localement par 3-2-1-action");
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "retoucher_image",
+    {
+      title: "Retoucher une image",
+      description:
+        "Repart d’une image existante et la redessine en partie, gratuitement sur la carte graphique (Z-Image-Turbo dans ComfyUI). Pour garder un personnage ou un décor et en changer un aspect : une couleur, un accessoire, l’ambiance. Décris l’image VOULUE au complet (pas seulement le changement). force règle à quel point l’image change. Ce n’est pas une retouche au pixel près : toute l’image est redessinée, donc de petits détails peuvent bouger.",
+      inputSchema: {
+        image_path: z.string().describe("Chemin absolu de l’image de départ (PNG ou JPG)."),
+        prompt: z.string().min(3).max(4000).describe("L’image voulue, au complet : le sujet tel qu’il est, plus ce qui doit changer."),
+        force: z.number().min(0.1).max(1).default(0.75).describe("0.5 = presque pareil, 0.75 = changement visible (défaut), 0.9 = grand changement. Mesuré sur une vraie carte : en dessous de 0.6, l’image ne bouge presque pas."),
+        ...optionsImage,
+      },
+    },
+    async (args) => {
+      try {
+        return reponseImages(await retoucherImage(args as never), "Image retouchée localement par 3-2-1-action");
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }

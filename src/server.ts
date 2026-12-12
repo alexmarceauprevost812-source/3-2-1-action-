@@ -29,6 +29,19 @@ const bool = () =>
     return v;
   }, z.boolean());
 
+/** Même idée pour un objet ou une liste : une vieille liste d’outils l’envoie parfois en texte JSON. */
+const jsonSouple = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => {
+    if (typeof v !== "string") return v;
+    const t = v.trim();
+    if (!t.startsWith("{") && !t.startsWith("[")) return v;
+    try {
+      return JSON.parse(t);
+    } catch {
+      return v;
+    }
+  }, schema);
+
 const imageSource = {
   image_path: z.string().optional().describe("Chemin absolu de l’image locale."),
   image_url: z.string().url().optional().describe("URL HTTPS publique de l’image."),
@@ -479,8 +492,8 @@ export function createMcpServer(): McpServer {
         images_par_seconde: z.number().int().min(8).max(60).optional(),
         sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
         fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
-        musique: z
-          .object({
+        musique: jsonSouple(
+          z.object({
             audio_path: z.string().describe("Chemin absolu du fichier de musique de l’utilisateur (.mp3, .wav, .m4a…)."),
             volume: z.number().min(0).max(2).optional().describe("0.3 par défaut (laisse entendre les voix) ; 1 = volume d’origine."),
             depart_secondes: z.number().min(0).optional().describe("Où commencer dans la chanson."),
@@ -489,7 +502,8 @@ export function createMcpServer(): McpServer {
             artiste: z.string().max(120).optional().describe("Artiste, affiché après le titre."),
             pochette_path: z.string().optional().describe("Image de la pochette fournie par l’utilisateur (facultatif), affichée en petit carré dans l’étiquette."),
             coin: z.enum(["bas_gauche", "bas_droite", "haut_gauche", "haut_droite"]).optional().describe("Coin de l’étiquette (bas_gauche par défaut)."),
-          })
+          }),
+        )
           .optional()
           .describe("Musique de fond. La musique doit être un fichier que l’utilisateur possède ; l’outil ne télécharge rien."),
         output_path: z.string().optional(),

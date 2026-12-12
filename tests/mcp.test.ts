@@ -61,4 +61,21 @@ describe("serveur MCP réel", () => {
     expect(text).not.toContain(process.env.FAL_KEY || "cle-inexistante");
     expect(text).not.toContain(process.env.GEMINI_API_KEY || "cle-inexistante");
   });
+
+  it("accepte un objet envoyé en texte JSON (IA avec une vieille liste d’outils)", async () => {
+    const response = await client.callTool({
+      name: "monter_film",
+      arguments: {
+        scenes: [{ video_path: "/absent/scene.mp4" }],
+        musique: JSON.stringify({ audio_path: "/absent/musique.mp3", titre: "Test" }),
+      },
+    });
+    const text = response.content[0]?.type === "text" ? response.content[0].text : "";
+    // La demande passe la vérification des paramètres : l’erreur vient ensuite du fichier absent.
+    expect(text).not.toContain("expected object");
+    expect(text).toContain("introuvable");
+    const outils = await client.listTools();
+    const monter = outils.tools.find((t) => t.name === "monter_film")!;
+    expect((monter.inputSchema.properties as Record<string, { type?: string }>).musique?.type).toBe("object");
+  });
 });

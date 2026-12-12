@@ -37,6 +37,13 @@ export type LocalAnimationInput = MediaInput & {
   fin?: MediaInput;
   /** Brouillon rapide : petite taille et moins d’étapes, pour tester un mouvement avant la vraie version. */
   brouillon?: boolean;
+  /**
+   * Tir d’essai : la vidéo au complet (même durée, même taille, même graine) mais en 6 étapes
+   * au lieu de 20. Floue, mais elle montre le mouvement environ 3 fois plus vite.
+   */
+  tir_essai?: boolean;
+  /** Même graine + même description + même durée = même mouvement. */
+  graine?: number;
 };
 
 export type FormatVideo = "vertical" | "horizontal" | "carre";
@@ -55,6 +62,12 @@ export const TAILLES: Record<FormatVideo, { largeur: number; hauteur: number }> 
 export const BROUILLON_DUREE_MAX = 3;
 export const ETAPES = 20;
 export const ETAPES_BROUILLON = 12;
+/** Tir d’essai : assez d’étapes pour voir le mouvement, pas assez pour les détails. */
+export const ETAPES_ESSAI = 6;
+
+function etapesPour(input: { brouillon?: boolean; tir_essai?: boolean }): number {
+  return input.tir_essai ? ETAPES_ESSAI : input.brouillon ? ETAPES_BROUILLON : ETAPES;
+}
 
 /** Prompt négatif recommandé pour Wan 2.2 (en chinois, la langue d’entraînement du modèle). */
 const DEFAULT_NEGATIVE =
@@ -298,7 +311,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
   const uploaded = imageFin ? [image, imageFin] : [image];
   const fps = config.localFps;
   const frames = frameCount(input.brouillon ? Math.min(input.duree, BROUILLON_DUREE_MAX) : input.duree, fps);
-  const seed = Math.floor(Math.random() * 2 ** 31);
+  const seed = input.graine ?? Math.floor(Math.random() * 2 ** 31);
   const prompt = fillWorkflow(workflow, {
     __IMAGE__: image,
     ...(imageFin ? { __IMAGE_FIN__: imageFin } : {}),
@@ -310,7 +323,7 @@ async function submitLocal(input: LocalAnimationInput): Promise<LocalJob> {
     __SEED__: seed,
     __LARGEUR__: TAILLES[input.format ?? "vertical"].largeur,
     __HAUTEUR__: TAILLES[input.format ?? "vertical"].hauteur,
-    __ETAPES__: input.brouillon ? ETAPES_BROUILLON : ETAPES,
+    __ETAPES__: etapesPour(input),
   });
 
   const started = Date.now();
@@ -416,6 +429,12 @@ async function finishLocal(job: LocalJob, file: OutputFile) {
               duree_brouillon_secondes: Math.min(job.input.duree, BROUILLON_DUREE_MAX),
               conseil_brouillon:
                 "C’est un brouillon (plus court, un peu moins détaillé : le mouvement va plus vite que dans la vraie version). Si le mouvement te plaît, relance avec brouillon=false pour la vraie version (le résultat sera semblable, pas identique).",
+            }
+          : {}),
+        ...(job.input.tir_essai
+          ? {
+              tir_essai: true,
+              conseil_tir_essai: `C’est un tir d’essai : image floue, mais le mouvement est celui de la vraie version. Regarde-le (regarder_video ou extraire_image). Mouvement bon → relance la même demande avec tir_essai=false et graine=${job.seed}. Mouvement mauvais → corrige la description et refais un tir d’essai.`,
             }
           : {}),
       };
@@ -687,7 +706,7 @@ function prochaineAction(numero: string) {
 async function registerJob(job: LocalJob, estimationSecondes?: number) {
   // Numéro aléatoire : impossible à deviner pour un autre client du serveur.
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
-  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? ETAPES / ETAPES_BROUILLON : 1));
+  job.estimation = estimationSecondes ?? Math.round((job.frames * 1.6 * etapesPour(job.input)) / ETAPES);
   jobs.set(numero, job);
   await noterTache(numero, job);
   void cleanupWhenDone(job);
@@ -703,6 +722,48 @@ async function registerJob(job: LocalJob, estimationSecondes?: number) {
     file_attente: queue ? (queue.queue_running?.length ?? 0) + (queue.queue_pending?.length ?? 0) : undefined,
     temps_estime_secondes: job.estimation,
     prochaine_action: prochaineAction(numero),
+  };
+}
+
+/**
+ * Arrête une vidéo en cours de calcul (ou l'enlève de la file d'attente), pour ne pas
+ * attendre la fin d'un calcul qu'on sait déjà mauvais.
+ */
+export async function arreterCalcul(numero: string) {
+  const job = await retrouverTache(numero);
+  if (!job) {
+    throw new ToolError(`Aucune vidéo numéro ${numero} en cours : elle est déjà finie, déjà arrêtée, ou trop vieille.`);
+  }
+  const position = await positionFile(job.promptId);
+  let action = "elle n’était plus dans la file de ComfyUI";
+  if (position?.startsWith("en calcul")) {
+    const r = await comfy("/interrupt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt_id: job.promptId }),
+    });
+    if (!r.ok) throw new ToolError(`ComfyUI a refusé d’arrêter le calcul (HTTP ${r.status}).`);
+    action = "calcul arrêté sur la carte graphique";
+  } else if (position?.startsWith("en attente")) {
+    const r = await comfy("/queue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ delete: [job.promptId] }),
+    });
+    if (!r.ok) throw new ToolError(`ComfyUI a refusé d’enlever la vidéo de la file (HTTP ${r.status}).`);
+    action = "enlevée de la file d’attente";
+  } else if (position === undefined) {
+    throw new ToolError("ComfyUI ne répond pas : impossible de savoir où en est cette vidéo. Réessaie dans un instant.");
+  }
+  await oublierTache(numero);
+  await cleanupUpload(job);
+  return {
+    statut: "arrete",
+    numero,
+    action,
+    secondes_ecoulees: Math.round((Date.now() - job.started) / 1000),
+    graine: job.seed,
+    conseil: "Corrige la description, puis relance (tir_essai=true pour vérifier le mouvement vite).",
   };
 }
 
@@ -755,7 +816,7 @@ async function recupererUneFois(numero: string, attenteSecondes: number, plafond
     await wait(config.comfyPollMs);
   }
   const ecoule = Math.round((Date.now() - job.started) / 1000);
-  const estimation = job.estimation ?? Math.round((job.frames * 1.6) / (job.input.brouillon ? ETAPES / ETAPES_BROUILLON : 1));
+  const estimation = job.estimation ?? Math.round((job.frames * 1.6 * etapesPour(job.input)) / ETAPES);
   let position = await positionFile(job.promptId);
   if (position === ABSENTE) {
     // Pas dans la file. Elle vient peut-être de finir : on regarde l'historique encore une fois.

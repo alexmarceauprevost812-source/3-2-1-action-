@@ -28,6 +28,7 @@ describe("serveur MCP réel", () => {
     const response = await client.listTools();
     expect(response.tools.map((tool) => tool.name).sort()).toEqual([
       "animer_image",
+    "arreter_calcul",
       "cloner_voix",
       "creer_image",
       "enregistrer_voix",

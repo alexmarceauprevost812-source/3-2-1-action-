@@ -18,3 +18,5 @@ sons/
 # Clonage de voix
 .venv-clonage/
 __pycache__/
+
+apercus-essai/

@@ -5,7 +5,7 @@ import { animateImage, type AnimationInput } from "./animation.js";
 import { pathToFileURL } from "node:url";
 import { config, configurationStatus } from "./config.js";
 import { etatDemarrageAuto } from "./comfy-auto.js";
-import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
+import { animateImageLocal, arreterCalcul, fetchAnimationLocal, startAnimationLocal, startParoleLocal } from "./local.js";
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
@@ -29,6 +29,13 @@ const bool = () =>
     if (["false", "non", "no", "0"].includes(t)) return false;
     return v;
   }, z.boolean());
+
+/** Même idée pour une graine : « 321 » en texte est accepté comme le nombre 321. */
+const graineSouple = () =>
+  z.preprocess(
+    (v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v),
+    z.number().int().min(0).max(2147483647),
+  );
 
 /** Même idée pour un objet ou une liste : une vieille liste d’outils l’envoie parfois en texte JSON. */
 const jsonSouple = <T extends z.ZodTypeAny>(schema: T) =>
@@ -178,6 +185,8 @@ function localInput(args: Record<string, unknown>) {
     output_path: args.output_path as string | undefined,
     format: args.format as "vertical" | "horizontal" | "carre" | undefined,
     brouillon: Boolean(args.brouillon),
+    tir_essai: Boolean(args.tir_essai),
+    graine: args.graine as number | undefined,
     fin:
       args.image_fin_path || args.image_fin_url
         ? { chemin: args.image_fin_path as string | undefined, url: args.image_fin_url as string | undefined }
@@ -381,6 +390,10 @@ export function createMcpServer(): McpServer {
         brouillon: bool()
           .default(false)
           .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
+        tir_essai: bool()
+          .default(false)
+          .describe("IA locale : tir d’essai pour ajuster le tir. Calcule la vidéo au complet (même durée, même taille) en 6 étapes au lieu de 20 : floue, mais le mouvement se voit environ 3 fois plus vite. Si le mouvement est bon, relance avec tir_essai=false et la même graine ; sinon corrige la description."),
+        graine: graineSouple().optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
         output_path: z
           .string()
           .optional()
@@ -435,10 +448,27 @@ export function createMcpServer(): McpServer {
         brouillon: bool()
           .default(false)
           .describe("IA locale : brouillon rapide (environ 1 min 15 au lieu de 3 min 30) : même taille, 3 s au plus, moins d’étapes, pour tester un mouvement avant de faire la vraie version."),
+        tir_essai: bool()
+          .default(false)
+          .describe("IA locale : tir d’essai pour ajuster le tir. Calcule la vidéo au complet (même durée, même taille) en 6 étapes au lieu de 20 : floue, mais le mouvement se voit environ 3 fois plus vite. Si le mouvement est bon, relance avec tir_essai=false et la même graine ; sinon corrige la description."),
+        graine: graineSouple().optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },
     async (args) => result(() => startAnimationLocal(localInput(args))),
+  );
+
+  server.registerTool(
+    "arreter_calcul",
+    {
+      title: "Arrêter une vidéo en cours",
+      description:
+        "Arrête tout de suite une vidéo lancée avec lancer_animation ou animer_image (IA locale), ou l’enlève de la file d’attente. À utiliser quand on sait déjà que le résultat sera mauvais (mauvaise description, mauvaise image), pour libérer la carte graphique sans attendre la fin. La vidéo arrêtée est perdue : son numéro n’est plus valide.",
+      inputSchema: {
+        numero: z.string().describe("Le numéro donné par lancer_animation ou animer_image."),
+      },
+    },
+    async (args) => result(() => arreterCalcul(String(args.numero))),
   );
 
   server.registerTool(

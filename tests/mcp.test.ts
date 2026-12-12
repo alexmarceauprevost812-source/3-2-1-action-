@@ -53,6 +53,9 @@ describe("serveur MCP réel", () => {
     });
     const text = response.content[0]?.type === "text" ? response.content[0].text : "";
     const status = JSON.parse(text);
+    // L’outil est signé : nom, auteur et licence.
+    expect(status.outil).toMatchObject({ auteur: "Alex Marceau Prevost", licence: "MIT" });
+    expect(client.getServerVersion()?.name).toBe("3-2-1-action");
     expect(status.animation).toHaveProperty("configuree");
     expect(status.analyse_video).toHaveProperty("configuree");
     expect(text).not.toContain(process.env.FAL_KEY || "cle-inexistante");

@@ -1,3 +1,4 @@
+// 3, 2, 1… Action ! — créé par Alex Marceau Prevost. Licence MIT (voir LICENSE).
 // Installateur : branche 3-2-1-action dans les IA trouvées sur l'ordinateur.
 // Il ne change RIEN sans permission :
 //   - dans un terminal, il demande « oui / non » pour chaque IA ;

@@ -310,6 +310,10 @@ Les tests ouvrent une vraie connexion MCP stdio, vérifient la liste des outils,
 - Les URL réseau privées, les URL non HTTPS et les fichiers trop volumineux sont refusés.
 - Un fichier de sortie existant n’est jamais écrasé.
 
+## Auteur
+
+Créé par **Alex Marceau Prevost** ([@alexmarceauprevost812-source](https://github.com/alexmarceauprevost812-source)).
+
 ## Licence
 
-MIT
+MIT — Copyright (c) 2026 Alex Marceau Prevost. Tu peux utiliser, modifier et partager l’outil, à condition de garder cette mention.

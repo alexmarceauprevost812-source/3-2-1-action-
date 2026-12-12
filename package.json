@@ -3,6 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "description": "Outil MCP pour animer des images et comprendre des vidéos depuis une IA compatible.",
+  "author": {
+    "name": "Alex Marceau Prevost",
+    "url": "https://github.com/alexmarceauprevost812-source"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/alexmarceauprevost812-source/3-2-1-action-#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexmarceauprevost812-source/3-2-1-action-.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

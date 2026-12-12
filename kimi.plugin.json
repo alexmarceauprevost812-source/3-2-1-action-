@@ -10,14 +10,14 @@
     "MCP",
     "multimodal"
   ],
-  "author": "alexmarceauprevost812-source",
+  "author": "Alex Marceau Prevost",
   "license": "MIT",
   "skillInstructions": "",
   "interface": {
     "displayName": "3, 2, 1… Action !",
     "shortDescription": "Anime des images et analyse des vidéos dans le chat avec Kimi",
     "longDescription": "Anime une image en vidéo fluide et analyse des vidéos complètes avec leur audio depuis une IA compatible MCP.",
-    "developerName": "alexmarceauprevost812-source",
+    "developerName": "Alex Marceau Prevost",
     "websiteURL": "https://github.com/alexmarceauprevost812-source/3-2-1-action-",
     "iconUrl": "",
     "category": "MULTIMEDIA",

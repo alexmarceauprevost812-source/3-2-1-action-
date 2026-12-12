@@ -181,7 +181,7 @@ Extrait de « après 2 », l'essai raté :
 
 `npm run check` donnait 2 échecs sur 67, sans lien avec les 3 corrections :
 
-1. **Vrai bogue Windows, déjà là avant.** Quand l'outil se fermait, ComfyUI se fermait avec lui, même avec une vidéo en calcul. Corrigé dans `src/comfy-auto.ts`. Vérifié avec le faux ComfyUI des tests, pas encore avec le vrai.
+1. **Vrai bogue Windows, déjà là avant.** Quand l'outil se fermait, ComfyUI se fermait avec lui, même avec une vidéo en calcul. Première correction (`detached: true`) : **elle a échoué au vrai test d’Alex** avec l’application Claude. Claude, l’outil et ComfyUI étaient encore dans un même job Windows. Deuxième essai : ComfyUI est lancé par WMI, hors de ce job (`src/relais-comfy.ts`). Un test automatique détruit un job de force : l’ancien code échoue, le nouveau passe. **À confirmer par un nouveau vrai test avant de dire que c’est corrigé.**
 2. **Un test lançait le vrai ComfyUI de l'ordinateur.** Les tests `film` et `local` coupent maintenant le démarrage automatique.
 
 Après correction : 67 tests réussis sur 67.

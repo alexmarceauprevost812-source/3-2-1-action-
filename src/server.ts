@@ -446,7 +446,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Monter le film",
       description:
-        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image) et fluide (48 images/s). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse. Si le montage dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro jusqu’à ce que le film soit prêt, sans relancer monter_film.",
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image), fluide (48 images/s) et musique (musique de fond avec une étiquette titre + pochette dans un coin). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse. Si le montage dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro jusqu’à ce que le film soit prêt, sans relancer monter_film.",
       inputSchema: {
         scenes: z
           .array(
@@ -479,6 +479,19 @@ export function createMcpServer(): McpServer {
         images_par_seconde: z.number().int().min(8).max(60).optional(),
         sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
         fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
+        musique: z
+          .object({
+            audio_path: z.string().describe("Chemin absolu du fichier de musique de l’utilisateur (.mp3, .wav, .m4a…)."),
+            volume: z.number().min(0).max(2).optional().describe("0.3 par défaut (laisse entendre les voix) ; 1 = volume d’origine."),
+            depart_secondes: z.number().min(0).optional().describe("Où commencer dans la chanson."),
+            fondu_secondes: z.number().min(0).max(10).optional().describe("Fondu au début et à la fin (1.5 par défaut)."),
+            titre: z.string().max(120).optional().describe("Titre de la chanson : affiche une petite étiquette dans un coin, qui défile si le texte est long."),
+            artiste: z.string().max(120).optional().describe("Artiste, affiché après le titre."),
+            pochette_path: z.string().optional().describe("Image de la pochette fournie par l’utilisateur (facultatif), affichée en petit carré dans l’étiquette."),
+            coin: z.enum(["bas_gauche", "bas_droite", "haut_gauche", "haut_droite"]).optional().describe("Coin de l’étiquette (bas_gauche par défaut)."),
+          })
+          .optional()
+          .describe("Musique de fond. La musique doit être un fichier que l’utilisateur possède ; l’outil ne télécharge rien."),
         output_path: z.string().optional(),
       },
     },

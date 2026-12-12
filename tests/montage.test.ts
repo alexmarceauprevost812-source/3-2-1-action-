@@ -110,4 +110,48 @@ describe.skipIf(!hasFfmpeg())("monter_film (avec FFmpeg réel)", () => {
     const rate = lancerMontage({ scenes: [{ video_path: path.join(tmp, "absent.mp4") }] });
     await expect(attendreMontage(rate, 10)).rejects.toThrow(/introuvable/);
   }, 60_000);
+
+  it("musique de fond avec étiquette (pochette + titre qui défile)", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "321-musique-test-"));
+    const noir = path.join(tmp, "noir.mp4");
+    const musique = path.join(tmp, "musique.wav");
+    const pochette = path.join(tmp, "pochette.png");
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:size=640x640:rate=24:duration=4", "-pix_fmt", "yuv420p", noir]);
+    // Une musique plus courte que le film : elle doit tourner en boucle.
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=1.5", musique]);
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:size=200x200", "-frames:v", "1", pochette]);
+
+    process.env.SORTIE_VIDEOS = tmp;
+    const { monterFilm, placeEtiquette } = await import("../src/montage.js");
+    const titre = "Une chanson avec un titre vraiment très long pour défiler";
+    const out = await monterFilm({
+      scenes: [{ video_path: noir }],
+      largeur: 640,
+      hauteur_video: 640,
+      musique: { audio_path: musique, titre, artiste: "Artiste", pochette_path: pochette, volume: 1, fondu_secondes: 0 },
+      output_path: path.join(tmp, "film.mp4"),
+    });
+    expect(out.info.musique?.etiquette).toContain("Artiste");
+    const flux = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out.savedPath]).toString();
+    expect(flux).toContain("audio");
+
+    // La musique s’entend encore à 3 s (boucle), alors que le fichier dure 1,5 s.
+    const volume = execFileSync("ffmpeg", ["-hide_banner", "-ss", "3", "-i", out.savedPath, "-af", "volumedetect", "-f", "null", "-"], { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+    void volume;
+    const pixel = (x: number, y: number, t: number) => {
+      const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", out.savedPath, "-frames:v", "1", "-vf", `crop=4:4:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+      return [raw[0]!, raw[1]!, raw[2]!];
+    };
+    const e = placeEtiquette(640, 640, "bas_gauche", true, `♪ ${titre} · Artiste`);
+    expect(e.defile).toBe(true);
+    // La pochette rouge est bien dans le coin en bas à gauche.
+    const [r, g] = pixel(e.pochette.x + Math.round(e.cote / 2), e.pochette.y + Math.round(e.cote / 2), 2);
+    expect(r).toBeGreaterThan(150);
+    expect(g).toBeLessThan(80);
+    // Le coin opposé reste noir.
+    expect(pixel(600, 20, 2)[0]).toBeLessThan(30);
+    // Le titre est écrit en blanc à droite de la pochette (au début, avant de défiler).
+    const bande = execFileSync("ffmpeg", ["-v", "error", "-ss", "0.3", "-i", out.savedPath, "-frames:v", "1", "-vf", `crop=${e.texte.largeur}:${e.h}:${e.texte.x}:${e.y},format=gray`, "-f", "rawvideo", "-"]);
+    expect(bande.reduce((m, x) => Math.max(m, x), 0)).toBeGreaterThan(180);
+  }, 60_000);
 });

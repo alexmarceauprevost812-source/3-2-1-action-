@@ -72,7 +72,7 @@ export const ETAPES_BROUILLON = 12;
 /** Tir d’essai : assez d’étapes pour voir le mouvement, pas assez pour les détails. */
 export const ETAPES_ESSAI = 6;
 /** Aperçu : étape par défaut où l’on regarde ce que la vidéo va devenir (sur ETAPES). */
-export const ETAPE_APERCU = 8;
+export const ETAPE_APERCU = 6;
 /** Nœuds du workflow d’aperçu : la branche aperçu (partie 1) et la branche suite (partie 2). */
 const NOEUDS_APERCU = ["71", "72", "73", "74"];
 const NOEUDS_SUITE = ["80", "81", "82", "83"];
@@ -329,9 +329,6 @@ async function submitLocal(
 ): Promise<LocalJob> {
   const debutFin = Boolean(input.fin?.chemin || input.fin?.url);
   const coupe = Boolean(input.apercu) || Boolean(reprise);
-  if (coupe && debutFin) {
-    throw new ToolError("L’aperçu ne marche pas encore avec une image de fin. Enlève image_fin_path, ou enlève apercu.");
-  }
   if (coupe && (input.brouillon || input.tir_essai)) {
     throw new ToolError("Choisis un seul mode : apercu, tir_essai ou brouillon.");
   }
@@ -341,15 +338,17 @@ async function submitLocal(
   }
   const workflow = coupe
     ? await loadWorkflow(false, {
-        fichier: config.comfyWorkflowApercu,
-        marqueurs: ["__IMAGE__", "__PROMPT__", "__ETAPE_APERCU__"],
+        fichier: debutFin ? config.comfyWorkflowApercuDebutFin : config.comfyWorkflowApercu,
+        marqueurs: debutFin
+          ? ["__IMAGE__", "__IMAGE_FIN__", "__PROMPT__", "__ETAPE_APERCU__"]
+          : ["__IMAGE__", "__PROMPT__", "__ETAPE_APERCU__"],
       })
     : await loadWorkflow(debutFin);
   if (coupe) for (const id of reprise ? NOEUDS_APERCU : NOEUDS_SUITE) delete workflow[id];
   const image = reprise ? reprise.uploaded[0]! : await uploadImage(input);
   let imageFin: string | undefined;
   try {
-    if (debutFin) imageFin = await uploadImage(input.fin!);
+    if (debutFin) imageFin = reprise ? reprise.uploaded[1] : await uploadImage(input.fin!);
   } catch (error) {
     await removeUpload(image);
     throw error;

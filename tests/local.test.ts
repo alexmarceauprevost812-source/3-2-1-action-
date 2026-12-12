@@ -302,6 +302,36 @@ describe("moteur local (ComfyUI)", () => {
     expect(encore.isError).toBe(true);
   }, 30_000);
 
+  it("aperçu avec une image de fin : les deux images restent les mêmes pour la suite", async () => {
+    const avant = uploads;
+    const lance = await client.callTool({
+      name: "lancer_animation",
+      arguments: {
+        image_path: path.join(tmp, "main.png"), image_fin_path: path.join(tmp, "main.png"),
+        prompt: "aperçu début + fin", format: "carre", apercu: true, graine: 9,
+      },
+    });
+    expect(lance.isError, JSON.stringify(lance.content)).toBeFalsy();
+    const { numero } = JSON.parse((lance.content as Array<{ text: string }>)[0].text);
+    expect(lastPrompt?.["55"].class_type).toBe("Wan22FirstLastFrameToVideoLatent");
+    expect(lastPrompt?.["61"].inputs.image).toBeTruthy();
+    // L'image de début ET l'image de fin sont remises propres avant l'aperçu.
+    expect(lastPrompt?.["78"].inputs).toMatchObject({ destination: ["76", 0], source: ["77", 0], index: -1 });
+    expect(lastPrompt?.["71"].inputs.latent_image).toEqual(["78", 0]);
+    expect(lastPrompt?.["70"].inputs.end_at_step).toBe(6); // étape par défaut
+    expect(uploads).toBe(avant + 2);
+    const fin = lastPrompt?.["61"].inputs.image;
+
+    await client.callTool({ name: "recuperer_video", arguments: { numero, attente_secondes: 5 } });
+    const suite = await client.callTool({ name: "continuer_animation", arguments: { numero } });
+    expect(suite.isError, JSON.stringify(suite.content)).toBeFalsy();
+    expect(lastPrompt?.["61"].inputs.image).toBe(fin);
+    expect(lastPrompt?.["80"].inputs.latent_image).toEqual(["78", 0]);
+    expect(uploads).toBe(avant + 2); // rien de renvoyé pour la suite
+    const nouveau = JSON.parse((suite.content as Array<{ text: string }>)[0].text).numero;
+    await client.callTool({ name: "recuperer_video", arguments: { numero: nouveau, attente_secondes: 5 } });
+  }, 30_000);
+
   it("accepte « true » en texte pour un booléen (IA avec une vieille liste d’outils)", async () => {
     const response = await client.callTool({
       name: "animer_image",

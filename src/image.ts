@@ -37,7 +37,7 @@ export interface CreerImageInput extends OptionsImage {
 export interface RetoucherImageInput extends OptionsImage {
   image_path: string;
   prompt: string;
-  /** 0.2 = presque pareil, 0.9 = presque une nouvelle image. */
+  /** 0.5 = presque pareil, 0.75 = changement visible (défaut), 0.9 = grand changement. */
   force?: number;
   graine?: number;
   output_path?: string;
@@ -264,7 +264,7 @@ export async function retoucherImage(input: RetoucherImageInput) {
   if (!prompt) throw new ToolError("Décris l’image voulue (prompt) : le sujet au complet, avec ce qui doit changer.");
   if (!input.image_path || !path.isAbsolute(input.image_path)) throw new ToolError("image_path doit être un chemin absolu.");
   const nombre = verifierOptions(input);
-  const force = input.force ?? 0.55;
+  const force = input.force ?? 0.75;
   if (!(force >= 0.1 && force <= 1)) throw new ToolError("force doit être entre 0.1 et 1.");
 
   // Mêmes proportions que l'image de départ (ou que la taille finale demandée).
@@ -298,7 +298,7 @@ export async function retoucherImage(input: RetoucherImageInput) {
             __SEED__: graine,
           }),
         conseil:
-          "Pas assez changé ? Monte force (0.7). Trop changé ? Baisse-la (0.4). La retouche redessine toute l’image : de petits détails peuvent bouger.",
+          "Pas assez changé ? Monte force (0.9). Trop changé ? Baisse-la (0.6). Demande 2 à 4 essais avec nombre pour choisir. La retouche redessine toute l’image : de petits détails peuvent bouger.",
       },
       input,
     );

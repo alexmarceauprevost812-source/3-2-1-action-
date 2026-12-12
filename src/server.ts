@@ -308,7 +308,7 @@ export function createMcpServer(): McpServer {
       inputSchema: {
         image_path: z.string().describe("Chemin absolu de l’image de départ (PNG ou JPG)."),
         prompt: z.string().min(3).max(4000).describe("L’image voulue, au complet : le sujet tel qu’il est, plus ce qui doit changer."),
-        force: z.number().min(0.1).max(1).default(0.55).describe("0.3 = presque pareil, 0.55 = changement net (défaut), 0.8 = presque une nouvelle image."),
+        force: z.number().min(0.1).max(1).default(0.75).describe("0.5 = presque pareil, 0.75 = changement visible (défaut), 0.9 = grand changement. Mesuré sur une vraie carte : en dessous de 0.6, l’image ne bouge presque pas."),
         ...optionsImage,
       },
     },

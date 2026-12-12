@@ -9,7 +9,7 @@ import { animateImageLocal, arreterCalcul, continuerAnimationLocal, fetchAnimati
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
-import { continuerFilm, lancerFilm } from "./film.js";
+import { continuerFilm, filmEnVerification, lancerFilm } from "./film.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage, retoucherImage } from "./image.js";
@@ -539,9 +539,9 @@ export function createMcpServer(): McpServer {
     {
       title: "Récupérer une vidéo lancée",
       description:
-        "Va chercher une vidéo lancée avec lancer_animation, animer_image ou faire_parler_personnage, ou un film de monter_film qui prenait trop de temps. Attend au plus `attente_secondes` (100 max, conseillé). Si elle est prête, la vidéo revient dans la réponse. Sinon la réponse donne statut = en_cours, la progression estimée et prochaine_action : rappelle simplement recuperer_video avec le même numéro, sans relancer la vidéo. Le numéro reste valide même si l’outil a redémarré.",
+        "Va chercher une vidéo lancée avec lancer_animation, animer_image ou faire_parler_personnage, un film de faire_film ou continuer_film, ou un montage de monter_film qui prenait trop de temps. Attend au plus `attente_secondes` (100 max, conseillé). Si elle est prête, la vidéo revient dans la réponse. Sinon la réponse donne statut = en_cours, la progression estimée et prochaine_action : rappelle simplement recuperer_video avec le même numéro, sans relancer la vidéo. statut = termine : la vidéo ou le film est fini. Film lancé avec faire_film et apercu=true : la réponse est d’abord une planche d’images (statut = apercus_prets), pas le film ; la suite est alors continuer_film, pas recuperer_video. Le numéro d’une vidéo reste valide même si l’outil a redémarré.",
       inputSchema: {
-        numero: z.string().describe("Le numéro donné par lancer_animation, animer_image ou monter_film."),
+        numero: z.string().describe("Le numéro donné par lancer_animation, continuer_animation, animer_image, faire_parler_personnage, faire_film, continuer_film ou monter_film."),
         attente_secondes: z.number().int().min(0).max(100).default(100),
       },
     },
@@ -566,6 +566,9 @@ export function createMcpServer(): McpServer {
           if (film.pret) return videoContent(film.film as never);
           return { content: [{ type: "text" as const, text: JSON.stringify(film.info, null, 2) }] };
         }
+        // Film dont la planche est déjà rendue : la suite est continuer_film, pas une nouvelle attente.
+        const verification = await filmEnVerification(numero);
+        if (verification) return { content: [{ type: "text" as const, text: JSON.stringify(verification, null, 2) }] };
         const out = await fetchAnimationLocal(numero, attente);
         if (out.pret) return videoContent(out.video);
         return { content: [{ type: "text" as const, text: JSON.stringify(out.info, null, 2) }] };
@@ -650,7 +653,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Faire un film complet",
       description:
-        "Fait un film complet en UN seul appel (IA locale) : tu donnes les plans (une image clé et une description par plan), l’outil calcule tous les clips l’un après l’autre puis monte le film avec les répliques, la musique, le titre et le générique. Par défaut chaque plan finit exactement sur l’image du plan suivant (méthode des images clés, sans coupure). Répond tout de suite avec un numéro : appelle ensuite recuperer_video avec ce numéro (attente_secondes=100) tant que statut = en_cours ; la réponse dit quel clip est en calcul. Compte environ 3 min 30 par clip de 5 secondes. Crée d’abord les images clés avec creer_image (même graine, même personnage).",
+        "Fait un film complet en UN seul appel (IA locale) : tu donnes les plans (une image clé et une description par plan), l’outil calcule tous les clips l’un après l’autre puis monte le film avec les répliques, la musique, le titre et le générique. Par défaut chaque plan finit exactement sur l’image du plan suivant (méthode des images clés, sans coupure). Répond tout de suite avec un numéro : appelle ensuite recuperer_video avec ce numéro (attente_secondes=100) tant que statut = en_cours ; la réponse dit quel clip est en calcul. Compte environ 3 min 30 de calcul par clip de 5 secondes. Avec apercu=true, recuperer_video rend d’abord une planche des aperçus (statut = apercus_prets) : le film n’est PAS fini, et il ne se finit qu’après un appel à continuer_film SANS corrections, même si tous les plans sont bons. Crée d’abord les images clés avec creer_image (même graine, même personnage).",
       inputSchema: {
         plans: jsonSouple(
           z
@@ -671,7 +674,7 @@ export function createMcpServer(): McpServer {
         apercu: bool()
           .default(false)
           .describe("AJUSTER LE TIR plan par plan : chaque plan ne calcule d’abord que son début (environ la moitié du temps). recuperer_video rend alors UNE planche, une ligne d’images par plan. Ensuite continuer_film : avec corrections pour refaire les plans ratés, sans corrections pour finir le film. À préférer pour un film de plusieurs plans : un plan raté coûte un aperçu au lieu d’un clip complet."),
-        apercu_etape: entierSouple(2, 18).optional().describe("Étape sur 20 où les aperçus sont pris (6 par défaut)."),
+        apercu_etape: entierSouple(2, 18).optional().describe("Étape de calcul sur 20 où les aperçus sont pris (6 par défaut) ; rien à voir avec la durée du film. Plus tôt = plus rapide mais plus flou. Mesuré sur une RTX 5060, par plan de 5 s : étape 4 ≈ 82 s, étape 6 ≈ 95 s, étape 8 ≈ 114 s."),
         ...optionsMontage,
       },
     },
@@ -683,7 +686,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Continuer un film après ses aperçus",
       description:
-        "Après faire_film avec apercu=true, quand recuperer_video a rendu la planche (statut = apercus_prets). Sans corrections : tous les plans sont bons, chacun reprend au point de son aperçu (rien n’est refait pour rien) et le film est monté ; récupère-le avec recuperer_video et le même numéro. Avec corrections : seuls les plans corrigés refont leur aperçu, puis la planche revient avec tous les plans.",
+        "Étape OBLIGATOIRE après faire_film avec apercu=true, quand recuperer_video a rendu la planche (statut = apercus_prets) : sans elle, le film n’est jamais fini. Sans corrections : tous les plans sont bons, chacun reprend au point de son aperçu (rien n’est refait pour rien) et le film est monté ; récupère-le avec recuperer_video et le même numéro, jusqu’à statut = termine. Avec corrections : seuls les plans corrigés refont leur aperçu (les images clés ne changent pas, les autres plans ne sont pas touchés), puis recuperer_video rend une nouvelle planche ; quand tout est bon, rappelle continuer_film sans corrections pour finir le film.",
       inputSchema: {
         numero: z.string().describe("Le numéro du film, donné par faire_film."),
         corrections: jsonSouple(

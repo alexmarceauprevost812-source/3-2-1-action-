@@ -2,12 +2,15 @@
 // Comme Tor dans OnionNav : si le moteur vidéo ne répond pas, l'outil le lance lui-même,
 // attend qu'il soit prêt, puis l'arrête après un moment sans travail.
 // Il n'arrête JAMAIS un ComfyUI qu'il n'a pas lancé lui-même (ex. Comfy Desktop ouvert à la main).
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { config } from "./config.js";
 import { ToolError } from "./errors.js";
+import type { ReglagesRelais } from "./relais-comfy.js";
 
 export interface LancementComfy {
   source: string;
@@ -166,14 +169,21 @@ export function etatDemarrageAuto() {
   return {
     actif: Boolean(lancement),
     trouve: lancement ? lancement.source : "aucune installation de ComfyUI trouvée",
-    lance_par_l_outil: enfant !== null || pidAdopte !== null,
+    lance_par_l_outil: Boolean(enfant?.vivant()) || pidAdopte !== null,
     arret_apres_inactivite_min: reglagesAuto.arretInactifMs > 0 ? reglagesAuto.arretInactifMs / 60_000 : "jamais",
   };
 }
 
 // ---------- Démarrage / arrêt ----------
 
-let enfant: ChildProcess | null = null;
+/** Le programme lancé par l'outil : ComfyUI lui-même, ou son relais sur Windows. */
+interface Lance {
+  pid: number;
+  programme: string;
+  vivant: () => boolean;
+  tuer: () => void;
+}
+let enfant: Lance | null = null;
 /** ComfyUI lancé par un ancien processus de l'outil, repris par celui-ci (voir adopterComfy). */
 let pidAdopte: number | null = null;
 let adoptionTentee = false;
@@ -254,14 +264,15 @@ function fermerEnfant() {
   pidAdopte = null;
   if (minuterieInactivite) clearTimeout(minuterieInactivite);
   minuterieInactivite = null;
-  const pid = e?.pid && e.exitCode === null ? e.pid : adopte;
+  // Le nom est revérifié : Windows peut redonner le numéro d'un programme fini à un autre.
+  const pid = e?.vivant() && estNotreProcessus(e.pid, e.programme) ? e.pid : adopte;
   if (!pid) return;
   oublierPid();
   if (process.platform === "win32") {
     // /T : ferme aussi les petits programmes que ComfyUI a lancés.
     spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
   } else if (e) {
-    e.kill();
+    e.tuer();
   } else {
     try {
       process.kill(pid);
@@ -318,6 +329,12 @@ export function arreterComfyALaDeconnexion(entree: NodeJS.ReadableStream = proce
 export function noterActiviteComfy() {
   adopterComfy();
   if ((!enfant && !pidAdopte) || reglagesAuto.arretInactifMs <= 0) return;
+  try {
+    const maintenant = new Date();
+    fs.utimesSync(fichierPid(), maintenant, maintenant); // le relais lit cette date (voir relais-comfy.ts)
+  } catch {
+    // pas grave
+  }
   if (minuterieInactivite) clearTimeout(minuterieInactivite);
   minuterieInactivite = setTimeout(() => void arreterSiInactif(), reglagesAuto.arretInactifMs);
   minuterieInactivite.unref();
@@ -356,6 +373,90 @@ function finDuJournal(): string {
   }
 }
 
+// ComfyUI doit survivre à la fermeture de l'IA quand une vidéo se calcule. Sur Windows, l'application
+// Claude garde tous ses programmes, et ceux qu'ils lancent, dans un même « job » (groupe de processus) :
+// « detached: true » ne suffit pas pour en sortir. On demande donc à Windows (WMI) de créer le relais :
+// il n'a alors ni le même groupe, ni le même parent que l'outil.
+const CREATION_WMI = `
+$ErrorActionPreference = 'Stop'
+$ligne = $env:RELAIS_LIGNE; $dossier = $env:RELAIS_DOSSIER
+Remove-Item Env:RELAIS_LIGNE, Env:RELAIS_DOSSIER
+$variables = [string[]](Get-ChildItem Env: | ForEach-Object { $_.Name + '=' + $_.Value })
+# 0x01000000 = sortir du job, 0x8 = sans console ; ShowWindow 0 = caché
+$options = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0; CreateFlags = [uint32]0x01000008; EnvironmentVariables = $variables }
+$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $ligne; CurrentDirectory = $dossier; ProcessStartupInformation = $options }
+if ($r.ReturnValue -ne 0) { throw ('Win32_Process.Create : ' + $r.ReturnValue) }
+[Console]::Out.Write('PID=' + $r.ProcessId)
+`;
+
+function cheminRelais() {
+  const aCote = fileURLToPath(new URL("./relais-comfy.js", import.meta.url));
+  // Lancé avec tsx (src/), le relais compilé est dans dist/.
+  return fs.existsSync(aCote) ? aCote : fileURLToPath(new URL("../dist/relais-comfy.js", import.meta.url));
+}
+
+function pidVivant(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function lancerHorsDuJob(lancement: LancementComfy): Promise<Lance> {
+  const reglages: ReglagesRelais = {
+    programme: lancement.python,
+    args: lancement.args,
+    journal: fichierJournal,
+    url: config.comfyUrl,
+    fichierPid: fichierPid(),
+    dossierTaches: path.join(config.outputDir, ".taches"),
+    arretInactifMs: reglagesAuto.arretInactifMs,
+    verifierMs: Math.max(500, Math.min(60_000, reglagesAuto.arretInactifMs / 4)),
+  };
+  const ligne = `"${process.execPath}" "${cheminRelais()}" ${Buffer.from(JSON.stringify(reglages)).toString("base64url")}`;
+  const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const { stdout } = await promisify(execFile)(
+    powershell,
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(CREATION_WMI, "utf16le").toString("base64")],
+    {
+      windowsHide: true,
+      timeout: 30_000,
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", ELECTRON_RUN_AS_NODE: "1", RELAIS_LIGNE: ligne, RELAIS_DOSSIER: lancement.cwd },
+    },
+  );
+  const pid = Number(/PID=(\d+)/.exec(stdout)?.[1]);
+  if (!pid) throw new Error("Windows n'a pas donné le numéro du relais de ComfyUI.");
+  return { pid, programme: path.basename(process.execPath), vivant: () => pidVivant(pid), tuer: () => process.kill(pid) };
+}
+
+function lancerDirectement(lancement: LancementComfy): Lance {
+  const journal = fs.openSync(fichierJournal, "w");
+  const e = spawn(lancement.python, lancement.args, {
+    cwd: lancement.cwd,
+    windowsHide: true,
+    stdio: ["ignore", journal, journal],
+    env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+  });
+  fs.closeSync(journal);
+  let fini = false;
+  e.once("exit", () => (fini = true));
+  e.once("error", () => (fini = true));
+  return { pid: e.pid ?? 0, programme: path.basename(lancement.python), vivant: () => !fini && Boolean(e.pid), tuer: () => void e.kill() };
+}
+
+async function lancerProgramme(lancement: LancementComfy): Promise<Lance> {
+  if (process.platform !== "win32") return lancerDirectement(lancement);
+  try {
+    return await lancerHorsDuJob(lancement);
+  } catch (error) {
+    // PowerShell ou WMI bloqué : ComfyUI démarre quand même, mais il se fermera avec l'IA.
+    console.error(`[3-2-1-action] ComfyUI lancé sans relais : il se fermera en même temps que l'IA (${String(error).split("\n")[0]}).`);
+    return lancerDirectement(lancement);
+  }
+}
+
 /**
  * Lance ComfyUI en arrière-plan s'il ne répond pas et qu'on sait comment le lancer.
  * Renvoie true si ComfyUI répond au retour. Plusieurs appels en même temps partagent le même démarrage.
@@ -371,30 +472,16 @@ export async function demarrerComfySiBesoin(): Promise<boolean> {
   demarrageEnCours = (async () => {
     try {
       fichierJournal = path.join(os.tmpdir(), "3-2-1-action-comfyui.log");
-      const journal = fs.openSync(fichierJournal, "w");
       installerNettoyage();
-      const e = spawn(lancement.python, lancement.args, {
-        cwd: lancement.cwd,
-        windowsHide: true,
-        stdio: ["ignore", journal, journal],
-        env: { ...process.env, PYTHONIOENCODING: "utf-8" },
-      });
-      fs.closeSync(journal);
+      const e = await lancerProgramme(lancement);
       enfant = e;
-      if (e.pid) noterPid(e.pid, path.basename(lancement.python));
-      const etat: { sortie: number | null } = { sortie: null };
-      e.once("exit", (code) => {
-        etat.sortie = code ?? -1;
-        if (enfant === e) enfant = null;
-      });
-      e.once("error", () => {
-        etat.sortie = -1;
-        if (enfant === e) enfant = null;
-      });
+      if (e.pid) noterPid(e.pid, e.programme);
 
       const limite = Date.now() + reglagesAuto.attenteMaxMs;
       while (Date.now() < limite) {
-        if (etat.sortie !== null) {
+        if (!e.vivant()) {
+          if (enfant === e) enfant = null;
+          oublierPid();
           throw new ToolError(
             `ComfyUI s'est arrêté pendant son démarrage automatique (${lancement.source}). ` +
               `Ouvre Comfy Desktop à la main pour voir l'erreur. Fin du journal (${fichierJournal}) :\n${finDuJournal()}`,

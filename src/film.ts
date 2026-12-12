@@ -64,6 +64,8 @@ type EtatFilm = {
   apercus: Array<{ numero: string; video?: string }>;
   /** Plan dont l'aperçu a été calculé en dernier : ComfyUI a encore son début en mémoire. */
   dernier: number;
+  /** La planche des aperçus, une fois faite. */
+  planche?: string;
 };
 
 function verifierPlans(plans: Plan[]) {
@@ -115,6 +117,36 @@ async function lireEtat(numero: string): Promise<EtatFilm> {
       `Aucun film en vérification avec le numéro ${numero} : il est déjà fini, ou il n’a pas été lancé avec apercu=true.`,
     );
   }
+}
+
+/**
+ * Film dont la planche est déjà faite et qui attend continuer_film. Sert à répondre quoi faire
+ * quand l'IA redemande ce numéro à recuperer_video. Rien si le numéro n'est pas un tel film.
+ */
+export async function filmEnVerification(numero: string) {
+  const etat = await lireEtat(numero).catch(() => undefined);
+  if (!etat?.planche || etat.apercus.some((a) => !a.video)) return undefined;
+  return {
+    statut: "apercus_prets",
+    type: "film",
+    numero,
+    planche: etat.planche,
+    message:
+      "La planche de ce film est déjà rendue, et le film n’est pas fini : recuperer_video n’a rien de plus à donner. Appelle continuer_film avec ce numéro, sans corrections si tous les plans sont bons, ou avec corrections pour refaire les plans ratés.",
+    prochaine_action: prochaineActionFilm(numero),
+  };
+}
+
+function prochaineActionFilm(numero: string) {
+  return {
+    si_tout_est_bon: { outil: "continuer_film", numero },
+    si_des_plans_sont_rates: {
+      outil: "continuer_film",
+      numero,
+      corrections: "[{ plan: <numéro>, prompt: \"description corrigée\" }]",
+      note: "Seuls les plans corrigés refont leur aperçu ; la planche revient ensuite.",
+    },
+  };
 }
 
 // ------------------------------------------------------------ attendre et monter
@@ -171,6 +203,8 @@ async function preparerVerification(dire: Dire, etat: EtatFilm, estimation: numb
   }
   const planche = await assemblerPlanches(lignes, path.join(config.outputDir, `film-${etat.numero}-apercus-${randomUUID().slice(0, 6)}.jpg`));
   for (const ligne of lignes) await unlink(ligne).catch(() => undefined);
+  etat.planche = planche.savedPath;
+  await noterEtat(etat);
   return {
     data: planche.data,
     mimeType: "image/jpeg",
@@ -183,15 +217,7 @@ async function preparerVerification(dire: Dire, etat: EtatFilm, estimation: numb
       planche: planche.savedPath,
       lecture: "Une ligne par plan, dans l’ordre (ligne 1 = plan 1). Chaque ligne va du début à la fin du plan, de gauche à droite.",
       plans: etat.plans.map((p, i) => ({ plan: i + 1, prompt: p.prompt, apercu: etat.apercus[i]!.video })),
-      prochaine_action: {
-        si_tout_est_bon: { outil: "continuer_film", numero: etat.numero },
-        si_des_plans_sont_rates: {
-          outil: "continuer_film",
-          numero: etat.numero,
-          corrections: "[{ plan: <numéro>, prompt: \"description corrigée\" }]",
-          note: "Seuls les plans corrigés refont leur aperçu ; la planche revient ensuite.",
-        },
-      },
+      prochaine_action: prochaineActionFilm(etat.numero),
     },
   };
 }
@@ -313,6 +339,7 @@ export async function continuerFilm(numero: string, corrections: Correction[] = 
         graine: c.graine,
       });
       etat.apercus[i] = { numero: lance.numero };
+      etat.planche = undefined;
       etat.dernier = i;
       estimation += lance.temps_estime_secondes;
       await noterEtat(etat);

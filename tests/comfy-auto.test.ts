@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -243,4 +244,65 @@ describe("démarrage automatique (vrai serveur MCP)", () => {
       }
     }
   }, 40_000);
+
+  // L'application Claude garde ses outils dans un job Windows : on détruit un tel job de force.
+  // ARRET_INACTIF_MIN très court : le relais, seul survivant, doit aussi savoir arrêter ComfyUI.
+  it.runIf(process.platform === "win32")("Windows : ComfyUI survit à la destruction du job de l'IA, puis s'arrête seul sans travail", async () => {
+    const tmp = dossierTemp();
+    const port = await portLibre();
+    const marqueur = path.join(tmp, "faux-comfy.pid");
+    const reponse = path.join(tmp, "reponse.json");
+    fs.writeFileSync(path.join(tmp, "wf.json"), JSON.stringify({ "1": { inputs: { image: "__IMAGE__" } }, "2": { inputs: { text: "__PROMPT__" } } }));
+    fs.writeFileSync(path.join(tmp, "img.png"), "x");
+    const env = {
+      ...(process.env as Record<string, string>),
+      ELECTRON_RUN_AS_NODE: "1",
+      VIDEO_BACKEND: "local",
+      COMFYUI_URL: `http://127.0.0.1:${port}`,
+      COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
+      COMFYUI_POLL_MS: "50",
+      COMFYUI_PYTHON: process.execPath,
+      COMFYUI_MAIN: path.resolve("tests/fixtures/faux-comfy.mjs"),
+      COMFYUI_DEMARRAGE_AUTO: "oui",
+      COMFYUI_DEMARRAGE_MAX_S: "20",
+      COMFYUI_ARRET_INACTIF_MIN: "0.05",
+      FAUX_COMFY_MARQUEUR: marqueur,
+      SORTIE_VIDEOS: path.join(tmp, "videos"),
+      ESSAI_IMAGE: path.join(tmp, "img.png"),
+      ESSAI_REPONSE: reponse,
+    };
+    try {
+      await new Promise<void>((fini) => {
+        execFile(
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.resolve("tests/fixtures/dans-un-job.ps1"), process.execPath, path.resolve("tests/fixtures/ia-qui-lance.mjs"), reponse],
+          { env, windowsHide: true },
+          () => fini(), // le job est détruit : PowerShell finit toujours « en erreur »
+        );
+      });
+      const lance = JSON.parse(fs.readFileSync(reponse, "utf8"));
+      expect(lance.statut).toBe("en_cours");
+      // L'outil est bien mort avec le job…
+      const pidOutil = Number(fs.readFileSync(`${reponse}.pid`, "utf8"));
+      expect(() => process.kill(pidOutil, 0)).toThrow();
+      // … mais ComfyUI est resté, même après le délai d'inactivité : la vidéo n'est pas récupérée.
+      await new Promise((r) => setTimeout(r, 5000));
+      expect(await repond(port)).toBe(true);
+
+      // Plus aucune vidéo à garder : le relais arrête ComfyUI tout seul.
+      fs.rmSync(path.join(tmp, "videos", ".taches"), { recursive: true });
+      let encore = true;
+      for (let i = 0; i < 50 && encore; i++) {
+        await new Promise((r) => setTimeout(r, 300));
+        encore = await repond(port);
+      }
+      expect(encore).toBe(false);
+    } finally {
+      try {
+        process.kill(Number(fs.readFileSync(marqueur, "utf8")));
+      } catch {
+        // déjà arrêté
+      }
+    }
+  }, 90_000);
 });

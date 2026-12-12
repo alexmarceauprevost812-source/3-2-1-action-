@@ -87,6 +87,7 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
         ...(process.env as Record<string, string>),
         ELECTRON_RUN_AS_NODE: "1",
         VIDEO_BACKEND: "local",
+        COMFYUI_DEMARRAGE_AUTO: "non", // jamais le vrai ComfyUI de l’ordinateur
         COMFYUI_URL: `http://127.0.0.1:${port}`,
         COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
         COMFYUI_WORKFLOW_DEBUT_FIN: path.join(tmp, "wf-fin.json"),
@@ -199,6 +200,12 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     expect(v1.numero).toBe(depart.numero);
     expect(v1.plans).toHaveLength(2);
     expect(r1.content.find((c) => c.type === "image")?.mimeType).toBe("image/jpeg");
+
+    // Redemander la planche n'est pas une erreur : la réponse dit d'appeler continuer_film.
+    const { info: redite } = await attendre(depart.numero, "apercus_prets");
+    expect(redite.message).toContain("continuer_film");
+    expect(redite.planche).toBe(v1.planche);
+    expect(redite.prochaine_action.si_tout_est_bon).toEqual({ outil: "continuer_film", numero: depart.numero });
 
     // 2) Le plan 2 est raté : on corrige sa description, seul son aperçu est refait.
     const corrige = await client.callTool({

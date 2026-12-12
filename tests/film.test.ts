@@ -153,5 +153,19 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     expect(r.isError).toBe(true);
     expect((r.content as Array<{ text: string }>)[0]!.text).toContain("Plan 2");
     expect(prompts.length).toBe(avant);
+
+    // Une image absente au plan 2 : rien n'est lancé, même pas le plan 1.
+    const absent = await client.callTool({
+      name: "faire_film",
+      arguments: {
+        plans: [
+          { image_path: path.join(tmp, "a.png"), prompt: "ok ok" },
+          { image_path: path.join(tmp, "absente.png"), prompt: "ok ok" },
+        ],
+      },
+    });
+    expect(absent.isError).toBe(true);
+    expect((absent.content as Array<{ text: string }>)[0]!.text).toContain("Plan 2 : image introuvable");
+    expect(prompts.length).toBe(avant);
   }, 20_000);
 });

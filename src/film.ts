@@ -1,7 +1,8 @@
 // 3, 2, 1… Action ! — créé par Alex Marceau Prevost. Licence MIT (voir LICENSE).
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
-import { ToolError } from "./errors.js";
+import { publicError, ToolError } from "./errors.js";
 import { fetchAnimationLocal, startAnimationLocal, TAILLES, type FormatVideo } from "./local.js";
 import { monterFilm, type MontageInput } from "./montage.js";
 import { lancerTravail } from "./suivi-montage.js";
@@ -39,6 +40,17 @@ export async function lancerFilm(input: FilmInput) {
     }
     if (!p.prompt?.trim()) throw new ToolError(`Plan ${i + 1} : il manque le prompt (ce qui se passe dans ce plan).`);
   }
+  if (input.image_finale_path && !path.isAbsolute(input.image_finale_path)) {
+    throw new ToolError("image_finale_path doit être un chemin absolu.");
+  }
+  // On vérifie TOUTES les images avant de lancer le premier clip : sinon une image manquante au plan 5
+  // laisserait quatre clips en calcul sur la carte graphique pour rien.
+  const images = [...plans.map((p, i) => ({ chemin: p.image_path, nom: `Plan ${i + 1}` }))];
+  if (input.image_finale_path) images.push({ chemin: input.image_finale_path, nom: "Image finale" });
+  for (const image of images) {
+    const infos = await stat(image.chemin).catch(() => null);
+    if (!infos?.isFile() || infos.size === 0) throw new ToolError(`${image.nom} : image introuvable ou vide (${image.chemin}).`);
+  }
   const format = input.format ?? "vertical";
   const enchainer = input.enchainer !== false;
 
@@ -47,15 +59,23 @@ export async function lancerFilm(input: FilmInput) {
   const clips: Array<{ numero: string; estimation: number }> = [];
   for (const [i, p] of plans.entries()) {
     const fin = enchainer ? (plans[i + 1]?.image_path ?? input.image_finale_path) : i === plans.length - 1 ? input.image_finale_path : undefined;
-    const lance = await startAnimationLocal({
-      chemin: p.image_path,
-      prompt: p.prompt.trim(),
-      duree: Math.max(3, Math.min(Math.round(p.duree ?? 5), 15)),
-      negative_prompt: p.negative_prompt,
-      format,
-      fin: fin ? { chemin: fin } : undefined,
-    });
-    clips.push({ numero: lance.numero, estimation: lance.temps_estime_secondes });
+    try {
+      const lance = await startAnimationLocal({
+        chemin: p.image_path,
+        prompt: p.prompt.trim(),
+        duree: Math.max(3, Math.min(Math.round(p.duree ?? 5), 15)),
+        negative_prompt: p.negative_prompt,
+        format,
+        fin: fin ? { chemin: fin } : undefined,
+      });
+      clips.push({ numero: lance.numero, estimation: lance.temps_estime_secondes });
+    } catch (error) {
+      // Les clips déjà lancés continuent de se calculer : on donne leurs numéros pour ne pas les perdre.
+      const deja = clips.length
+        ? ` Les ${clips.length} premiers clips sont déjà lancés : récupère-les avec recuperer_video (numéros ${clips.map((c) => c.numero).join(", ")}).`
+        : "";
+      throw new ToolError(`Plan ${i + 1} : ${publicError(error)}${deja}`);
+    }
   }
   const estimation = clips.reduce((n, c) => n + c.estimation, 0) + 60;
 

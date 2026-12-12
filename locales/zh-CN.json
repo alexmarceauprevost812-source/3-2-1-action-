@@ -1,0 +1,23 @@
+{
+  "displayName": "3, 2, 1… Action !",
+  "shortDescription": "在聊天中生成流畅图片动画并分析完整视频",
+  "longDescription": "通过兼容 MCP 的 AI 将图片制作成流畅视频，并分析包含音频的完整视频。",
+  "developerName": "alexmarceauprevost812-source",
+  "tryPrompts": [
+    "把这张图片制作成 5 秒视频，并加入流畅的镜头运动。",
+    "观看这段视频并给出详细时间线。",
+    "这段视频的 0:02 到 0:04 之间发生了什么？"
+  ],
+  "mcpOverrides": {
+    "3-2-1-action": {
+      "displayName": "3, 2, 1… Action !",
+      "description": "生成图片动画并理解视频与音频"
+    }
+  },
+  "skillOverrides": {
+    "3-2-1-action": {
+      "displayName": "3, 2, 1… Action !",
+      "description": "生成图片动画并理解视频与音频"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "3-2-1-action",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Outil MCP pour animer des images et comprendre des vidéos depuis une IA compatible.",
+  "author": {
+    "name": "Alex Marceau Prevost",
+    "url": "https://github.com/alexmarceauprevost812-source"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/alexmarceauprevost812-source/3-2-1-action-#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexmarceauprevost812-source/3-2-1-action-.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "mcp": "node dist/index.js",
+    "mcp:http": "node dist/http.js",
+    "config:mcp": "node scripts/print-mcp-config.mjs",
+    "test": "vitest run",
+    "check": "npm run build && npm test",
+    "installer": "node dist/installer.js"
+  },
+  "dependencies": {
+    "@fal-ai/client": "^1.11.0",
+    "@google/genai": "^3.8.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "pngjs": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.5",
+    "@types/node": "^24.10.1",
+    "@types/pngjs": "^6.0.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.16"
+  }
+}

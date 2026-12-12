@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+.vitest/
+.plugin-scaffold/
+_a_effacer/
+
+# Fichiers perso et gros modèles : restent sur ton ordi, pas sur GitHub
+voix/
+images/
+sons/
+
+# Clonage de voix
+.venv-clonage/
+__pycache__/
+
+apercus-essai/

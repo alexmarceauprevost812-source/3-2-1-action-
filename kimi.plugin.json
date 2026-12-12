@@ -1,0 +1,67 @@
+{
+  "$schema": "https://catalog.msh.team/misc/kimi.plugin.schema.json",
+  "name": "3-2-1-action",
+  "version": "0.1.0",
+  "description": "Anime une image en vidéo fluide et analyse des vidéos complètes avec leur audio depuis une IA compatible MCP.",
+  "keywords": [
+    "vidéo",
+    "animation",
+    "image",
+    "MCP",
+    "multimodal"
+  ],
+  "author": "Alex Marceau Prevost",
+  "license": "MIT",
+  "skillInstructions": "",
+  "interface": {
+    "displayName": "3, 2, 1… Action !",
+    "shortDescription": "Anime des images et analyse des vidéos dans le chat avec Kimi",
+    "longDescription": "Anime une image en vidéo fluide et analyse des vidéos complètes avec leur audio depuis une IA compatible MCP.",
+    "developerName": "Alex Marceau Prevost",
+    "websiteURL": "https://github.com/alexmarceauprevost812-source/3-2-1-action-",
+    "iconUrl": "",
+    "category": "MULTIMEDIA",
+    "defaultLocale": "en-US",
+    "locales": "./locales/",
+    "tryPrompts": [
+      "Anime cette image pendant 5 secondes avec un mouvement de caméra fluide.",
+      "Regarde cette vidéo et donne-moi sa chronologie détaillée.",
+      "Que se passe-t-il entre 0:02 et 0:04 dans cette vidéo ?"
+    ],
+    "skillOverrides": {
+      "3-2-1-action": {
+        "displayName": "3, 2, 1… Action !",
+        "description": "Anime des images et analyse des vidéos dans le chat avec Kimi"
+      }
+    },
+    "hostKind": "local",
+    "platforms": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "mcpOverrides": {
+      "3-2-1-action": {
+        "displayName": "3, 2, 1… Action !",
+        "description": "Anime des images et analyse des vidéos dans le chat avec Kimi"
+      }
+    }
+  },
+  "skills": "./skills/",
+  "mcpServers": {
+    "3-2-1-action": {
+      "command": "node",
+      "args": [
+        "./dist/index.js"
+      ],
+      "env": {
+        "FAL_KEY": "${FAL_KEY}",
+        "FAL_VIDEO_MODEL": "fal-ai/kling-video/v3/pro/image-to-video",
+        "GEMINI_API_KEY": "${GEMINI_API_KEY}",
+        "GEMINI_VIDEO_MODEL": "gemini-3.8-flash"
+      },
+      "cwd": "./"
+    }
+  },
+  "commands": "./commands/"
+}

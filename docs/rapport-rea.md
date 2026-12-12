@@ -181,7 +181,7 @@ Extrait de « après 2 », l'essai raté :
 
 `npm run check` donnait 2 échecs sur 67, sans lien avec les 3 corrections :
 
-1. **Vrai bogue Windows, déjà là avant.** Quand l'outil se fermait, ComfyUI se fermait avec lui, même avec une vidéo en calcul. Première correction (`detached: true`) : **elle a échoué au vrai test d’Alex** avec l’application Claude. Claude, l’outil et ComfyUI étaient encore dans un même job Windows. Deuxième essai : ComfyUI est lancé par WMI, hors de ce job (`src/relais-comfy.ts`). Un test automatique détruit un job de force : l’ancien code échoue, le nouveau passe. **À confirmer par un nouveau vrai test avant de dire que c’est corrigé.**
+1. **Vrai bogue Windows, déjà là avant.** Quand l'outil se fermait, ComfyUI se fermait avec lui, même avec une vidéo en calcul. Première correction (`detached: true`) : **elle a échoué au vrai test d’Alex** avec l’application Claude. Claude, l’outil et ComfyUI étaient encore dans un même job Windows. Deuxième essai : ComfyUI est lancé par WMI, hors de ce job (`src/relais-comfy.ts`). Un test automatique détruit un job de force : l’ancien code échoue, le nouveau passe. **Vrai test réussi le 12 décembre 2026 (08 h 48) :** ComfyUI lancé par l’outil, vidéo de 5 s en calcul, Alex quitte complètement l’application Claude à 24 %. Au retour, `recuperer_video` rend la vidéo finie (`test-survie-comfy-2.mp4`, 244 s de calcul). Avec la première correction, la même manœuvre faisait perdre la vidéo. **Corrigé et vérifié en conditions réelles.**
 2. **Un test lançait le vrai ComfyUI de l'ordinateur.** Les tests `film` et `local` coupent maintenant le démarrage automatique.
 
 Après correction : 67 tests réussis sur 67.

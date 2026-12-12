@@ -228,7 +228,7 @@ describe("moteur local (ComfyUI)", () => {
   it("tir d’essai : la vidéo au complet en 6 étapes, avec la graine demandée", async () => {
     const response = await client.callTool({
       name: "animer_image",
-      arguments: { image_path: path.join(tmp, "main.png"), prompt: "tir d’essai", format: "carre", tir_essai: true, graine: 77 },
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "tir d’essai", format: "carre", tir_essai: "true", graine: "77" },
     });
     expect(response.isError).toBeFalsy();
     expect(lastPrompt?.["3"].inputs.steps).toBe(6);

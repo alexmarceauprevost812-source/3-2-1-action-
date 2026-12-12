@@ -30,6 +30,13 @@ const bool = () =>
     return v;
   }, z.boolean());
 
+/** Même idée pour une graine : « 321 » en texte est accepté comme le nombre 321. */
+const graineSouple = () =>
+  z.preprocess(
+    (v) => (typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v),
+    z.number().int().min(0).max(2147483647),
+  );
+
 /** Même idée pour un objet ou une liste : une vieille liste d’outils l’envoie parfois en texte JSON. */
 const jsonSouple = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess((v) => {
@@ -386,7 +393,7 @@ export function createMcpServer(): McpServer {
         tir_essai: bool()
           .default(false)
           .describe("IA locale : tir d’essai pour ajuster le tir. Calcule la vidéo au complet (même durée, même taille) en 6 étapes au lieu de 20 : floue, mais le mouvement se voit environ 3 fois plus vite. Si le mouvement est bon, relance avec tir_essai=false et la même graine ; sinon corrige la description."),
-        graine: z.number().int().min(0).max(2147483647).optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
+        graine: graineSouple().optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
         output_path: z
           .string()
           .optional()
@@ -444,7 +451,7 @@ export function createMcpServer(): McpServer {
         tir_essai: bool()
           .default(false)
           .describe("IA locale : tir d’essai pour ajuster le tir. Calcule la vidéo au complet (même durée, même taille) en 6 étapes au lieu de 20 : floue, mais le mouvement se voit environ 3 fois plus vite. Si le mouvement est bon, relance avec tir_essai=false et la même graine ; sinon corrige la description."),
-        graine: z.number().int().min(0).max(2147483647).optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
+        graine: graineSouple().optional().describe("IA locale : même graine + même description + même durée = même mouvement. La réponse donne toujours la graine utilisée."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },

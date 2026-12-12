@@ -88,7 +88,7 @@ L'IA regarde un **aperçu au milieu du calcul vidéo** et juge elle-même le ré
 **Option payante facultative :** fal.ai, si tu n’as pas de carte graphique (`VIDEO_BACKEND=fal`).
 **Exception pour l’instant :** `regarder_video` et `questionner_video` passent par Google Gemini et demandent une clé `GEMINI_API_KEY`. Une version locale est prévue.
 
-Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Z-Image-Turbo (Apache 2.0), Piper (MIT), Whisper (MIT), Qwen3-TTS (Apache 2.0).
+Les modèles utilisés sont sous licence libre : Wan 2.2 (Apache 2.0), Z-Image-Turbo (Apache 2.0), Piper (GPL-3.0), Whisper (MIT), Qwen3-TTS (Apache 2.0). Chaque voix Piper a sa propre licence : voir [Licences et crédits](docs/LICENCES-ET-CREDITS.md).
 
 ## 🚀 Installation en une phrase
 
@@ -395,7 +395,18 @@ npm run check
 
 Les tests ouvrent une vraie connexion MCP stdio, vérifient la liste des outils, simulent ComfyUI et testent le montage avec FFmpeg (ce test est sauté si FFmpeg n’est pas installé). Ils ne lancent aucune génération payante.
 
-## Limites
+## Limites connues
+
+Mesuré sur une RTX 5060 de 8 Go, en décembre 2026 :
+
+- **Lent, mais gratuit** : environ 3 min 30 par clip de 5 secondes, et **environ 1 h 10 pour un film d’une minute** (12 plans, aperçus et corrections compris). Une carte plus puissante va plus vite.
+- **8 Go de carte graphique au minimum** pour la vidéo. Une IA locale (Ollama) et ComfyUI ne doivent pas calculer en même temps sur une carte de 8 Go.
+- **Le modèle vidéo (Wan 2.2 TI2V 5B) a ses défauts** : un personnage peut se déformer, un objet inattendu peut apparaître (une flamme, un bras en trop), un détail peut changer de couleur (un œil jaune). C’est pour ça qu’existe « Ajuster le tir » : l’aperçu permet de repérer ces plans et de les corriger avant le calcul final.
+- **Les aperçus coûtent environ 15 % de temps en plus** quand le plan est bon du premier coup. Ils deviennent rentables dès qu’environ 1 plan sur 5 est raté.
+- **Testé surtout sur Windows 11** avec Claude, Kimi Work et un modèle local. Branché dans ChatGPT Codex, mais pas encore testé jusqu’au bout dans Codex.
+- **Le site chatgpt.com ne peut pas utiliser l’outil** : il ne voit pas les serveurs qui tournent seulement sur ton ordinateur.
+
+Autres limites :
 
 - La fluidité, la cohérence du sujet et la qualité dépendent du modèle choisi et de l’image source. Le projet ne garantit ni 60 FPS ni un résultat cinématographique parfait.
 - L’analyse est une perception automatique de la vidéo et de l’audio, pas une expérience humaine de cinéma.
@@ -406,6 +417,12 @@ Les tests ouvrent une vraie connexion MCP stdio, vérifient la liste des outils,
 
 Créé par **Alex Marceau Prevost** ([@alexmarceauprevost812-source](https://github.com/alexmarceauprevost812-source)).
 
+## Sécurité
+
+Pour signaler un problème de sécurité, lis [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 MIT — Copyright (c) 2026 Alex Marceau Prevost. Tu peux utiliser, modifier et partager l’outil, à condition de garder cette mention.
+
+Les modèles, les voix et les programmes utilisés par l’outil ont leurs propres licences : voir [Licences et crédits](docs/LICENCES-ET-CREDITS.md).

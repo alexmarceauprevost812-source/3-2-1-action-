@@ -185,3 +185,10 @@ Extrait de « après 2 », l'essai raté :
 2. **Un test lançait le vrai ComfyUI de l'ordinateur.** Les tests `film` et `local` coupent maintenant le démarrage automatique.
 
 Après correction : 67 tests réussis sur 67.
+
+## 7. Les deux faiblesses repérées en lisant le code (corrigées le 12 décembre 2026)
+
+1. **Film bloqué si l'outil redémarre pendant les aperçus.** Corrigé : l'état du film est déjà sur le disque (`.films/<numéro>.json`). `recuperer_video` relance maintenant le suivi là où il en était (aperçus, planche ou fin du film). L'état n'est effacé qu'une fois le film monté, plus au lancement de la fin.
+2. **2e essai qui échoue si `continuer_film` casse en chemin.** Corrigé : chaque suite lancée est notée sur le disque tout de suite. Un 2e appel relance seulement les plans qui restent, et le message d'erreur le dit. Un 3e appel pendant le calcul ne lance pas un 2e montage.
+
+Deux tests automatiques reproduisent ces cas avec un faux ComfyUI : ils échouent avec l'ancien code et passent avec le nouveau (70 tests au total). **À confirmer par un vrai test sur la carte graphique.**

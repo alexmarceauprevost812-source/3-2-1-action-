@@ -14,7 +14,7 @@ import {
   type FormatVideo,
 } from "./local.js";
 import { monterFilm, type MontageInput } from "./montage.js";
-import { lancerTravail } from "./suivi-montage.js";
+import { estUnMontage, lancerTravail } from "./suivi-montage.js";
 
 /**
  * Film complet en un seul appel : l'IA donne les plans (une image clé et une description par plan),
@@ -66,6 +66,11 @@ type EtatFilm = {
   dernier: number;
   /** La planche des aperçus, une fois faite. */
   planche?: string;
+  /**
+   * Après continuer_film sans corrections : par plan, le numéro de la suite lancée. Gardé sur le disque
+   * jusqu'à la fin du montage, pour qu'un redémarrage de l'outil ou un 2e essai ne perde rien.
+   */
+  suites?: Array<string | null>;
 };
 
 function verifierPlans(plans: Plan[]) {
@@ -135,6 +140,35 @@ export async function filmEnVerification(numero: string) {
       "La planche de ce film est déjà rendue, et le film n’est pas fini : recuperer_video n’a rien de plus à donner. Appelle continuer_film avec ce numéro, sans corrections si tous les plans sont bons, ou avec corrections pour refaire les plans ratés.",
     prochaine_action: prochaineActionFilm(numero),
   };
+}
+
+/**
+ * Après un redémarrage de l'outil, le suivi en mémoire d'un film est perdu, mais son état est sur le
+ * disque et ses calculs continuent dans ComfyUI. On relance le suivi là où il en était.
+ * Renvoie true si un suivi a été relancé.
+ */
+export async function reprendreFilm(numero: string): Promise<boolean> {
+  if (!/^[a-f0-9]{12}$/.test(numero)) return false;
+  const etat = await lireEtat(numero).catch(() => undefined);
+  if (!etat) return false;
+  const suites = etat.suites;
+  if (suites && suites.length === etat.plans.length && suites.every(Boolean)) {
+    lancerTravail((dire) => finirFilm(dire, etat, suites as string[], 60), numero);
+    return true;
+  }
+  if (suites?.some(Boolean)) return false;   // suite à moitié lancée : continuer_film la complète
+  if (etat.apercus.some((a) => !a.video) || !etat.planche) {
+    lancerTravail((dire) => preparerVerification(dire, etat, 60) as never, numero);
+    return true;
+  }
+  return false;
+}
+
+/** Attend les clips, monte le film, puis oublie l'état du film (seulement quand tout a réussi). */
+async function finirFilm(dire: Dire, etat: EtatFilm, clips: string[], estimation: number) {
+  const film = await attendreEtMonter(dire, clips, etat.format, etat.montage, estimation);
+  await unlink(fichierEtat(etat.numero)).catch(() => undefined);
+  return film;
 }
 
 function prochaineActionFilm(numero: string) {
@@ -316,8 +350,12 @@ export async function continuerFilm(numero: string, corrections: Correction[] = 
   if (etat.apercus.some((a) => !a.video)) {
     throw new ToolError("Les aperçus ne sont pas tous prêts. Attends la planche avec recuperer_video, puis continue.");
   }
+  const dejaLances = etat.suites?.filter(Boolean).length ?? 0;
 
   if (corrections.length) {
+    if (dejaLances) {
+      throw new ToolError("La fin de ce film est déjà lancée : on ne peut plus corriger ses plans. Appelle continuer_film sans corrections pour finir, ou recuperer_video pour suivre le calcul.");
+    }
     const vus = new Set<number>();
     for (const c of corrections) {
       if (!Number.isInteger(c.plan) || c.plan < 1 || c.plan > etat.plans.length) {
@@ -358,17 +396,42 @@ export async function continuerFilm(numero: string, corrections: Correction[] = 
 
   // Tout est bon : chaque plan reprend au point de son aperçu. Le plan calculé en dernier passe
   // en premier, parce que ComfyUI a encore son début en mémoire et n'a pas à le refaire.
+  // Chaque suite lancée est notée sur le disque tout de suite : si une suite échoue en chemin, un
+  // 2e appel à continuer_film reprend seulement les plans qui restent (l'aperçu d'un plan déjà
+  // continué n'existe plus, on ne peut pas le relancer).
   const ordre = [etat.dernier, ...etat.plans.map((_, i) => i).filter((i) => i !== etat.dernier)];
-  const clips: string[] = new Array(etat.plans.length);
+  const clips: Array<string | null> = etat.suites?.length === etat.plans.length ? [...etat.suites] : new Array(etat.plans.length).fill(null);
   let estimation = 60;
   for (const i of ordre) {
-    const suite = await continuerAnimationLocal(etat.apercus[i]!.numero);
-    clips[i] = suite.numero;
-    // Seul le premier plan profite de la mémoire de ComfyUI ; les autres refont leur début (~35 % de plus).
-    estimation += suite.temps_estime_secondes + (i === etat.dernier ? 0 : Math.round(suite.temps_estime_secondes * 0.35));
+    if (clips[i]) continue;
+    try {
+      const suite = await continuerAnimationLocal(etat.apercus[i]!.numero);
+      clips[i] = suite.numero;
+      etat.suites = clips;
+      await noterEtat(etat);
+      // Seul le premier plan profite de la mémoire de ComfyUI ; les autres refont leur début (~35 % de plus).
+      estimation += suite.temps_estime_secondes + (i === etat.dernier ? 0 : Math.round(suite.temps_estime_secondes * 0.35));
+    } catch (error) {
+      const faits = clips.filter(Boolean).length;
+      throw new ToolError(
+        `Plan ${i + 1} : ${publicError(error)} ${faits} plan${faits > 1 ? "s" : ""} sur ${etat.plans.length} déjà relancé${faits > 1 ? "s" : ""} et noté${faits > 1 ? "s" : ""}. Rappelle continuer_film sans corrections avec le même numéro : seuls les plans qui restent seront relancés.`,
+      );
+    }
   }
-  await unlink(fichierEtat(numero)).catch(() => undefined);
-  lancerTravail((dire) => attendreEtMonter(dire, clips, etat.format, etat.montage, estimation), numero);
+  if (dejaLances === etat.plans.length) {
+    estimation = 60;
+    // Fin déjà lancée et suivie : on ne lance pas un 2e montage du même film.
+    if (estUnMontage(numero)) {
+      return {
+        statut: "en_cours",
+        type: "film",
+        numero,
+        message: "La fin de ce film est déjà en calcul. Suis-la avec recuperer_video et ce numéro.",
+        prochaine_action: { outil: "recuperer_video", numero, attente_secondes: 100 },
+      };
+    }
+  }
+  lancerTravail((dire) => finirFilm(dire, etat, clips as string[], estimation), numero);
   return {
     statut: "en_cours",
     type: "film",

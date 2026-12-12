@@ -31,6 +31,7 @@ describe("serveur MCP réel", () => {
     "arreter_calcul",
       "cloner_voix",
     "continuer_animation",
+    "continuer_film",
       "creer_image",
       "enregistrer_voix",
       "extraire_image",

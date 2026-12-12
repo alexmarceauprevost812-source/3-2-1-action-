@@ -9,7 +9,7 @@ import { animateImageLocal, arreterCalcul, continuerAnimationLocal, fetchAnimati
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
-import { lancerFilm } from "./film.js";
+import { continuerFilm, lancerFilm } from "./film.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage, retoucherImage } from "./image.js";
@@ -545,6 +545,18 @@ export function createMcpServer(): McpServer {
         const attente = Number(args.attente_secondes ?? 100);
         if (estUnMontage(numero)) {
           const film = (await attendreMontage(numero, Math.max(0, Math.min(attente, 100))))!;
+          const resultat = film.pret ? (film.film as unknown as { estImage?: boolean; info: unknown; data: Buffer; mimeType: string }) : null;
+          if (resultat?.estImage) {
+            // Planche des aperçus d'un film : une image à regarder, pas une vidéo.
+            return {
+              content: [
+                { type: "text" as const, text: JSON.stringify(resultat.info, null, 2) },
+                ...(config.imageDansChat
+                  ? [{ type: "image" as const, data: resultat.data.toString("base64"), mimeType: resultat.mimeType }]
+                  : []),
+              ],
+            };
+          }
           if (film.pret) return videoContent(film.film as never);
           return { content: [{ type: "text" as const, text: JSON.stringify(film.info, null, 2) }] };
         }
@@ -650,10 +662,41 @@ export function createMcpServer(): McpServer {
         format: z.enum(["vertical", "horizontal", "carre"]).default("vertical").describe("Même format pour tout le film : vertical 480×832, horizontal 832×480 ou carre 640×640."),
         enchainer: bool().default(true).describe("Oui : chaque plan finit sur l’image du plan suivant (images clés). Non : chaque plan est libre."),
         image_finale_path: z.string().optional().describe("Image sur laquelle le dernier plan doit finir (facultatif)."),
+        apercu: bool()
+          .default(false)
+          .describe("AJUSTER LE TIR plan par plan : chaque plan ne calcule d’abord que son début (environ la moitié du temps). recuperer_video rend alors UNE planche, une ligne d’images par plan. Ensuite continuer_film : avec corrections pour refaire les plans ratés, sans corrections pour finir le film. À préférer pour un film de plusieurs plans : un plan raté coûte un aperçu au lieu d’un clip complet."),
+        apercu_etape: entierSouple(2, 18).optional().describe("Étape sur 20 où les aperçus sont pris (6 par défaut)."),
         ...optionsMontage,
       },
     },
     async (args) => result(() => lancerFilm(args as never)),
+  );
+
+  server.registerTool(
+    "continuer_film",
+    {
+      title: "Continuer un film après ses aperçus",
+      description:
+        "Après faire_film avec apercu=true, quand recuperer_video a rendu la planche (statut = apercus_prets). Sans corrections : tous les plans sont bons, chacun reprend au point de son aperçu (rien n’est refait pour rien) et le film est monté ; récupère-le avec recuperer_video et le même numéro. Avec corrections : seuls les plans corrigés refont leur aperçu, puis la planche revient avec tous les plans.",
+      inputSchema: {
+        numero: z.string().describe("Le numéro du film, donné par faire_film."),
+        corrections: jsonSouple(
+          z
+            .array(
+              z.object({
+                plan: entierSouple(1, 24).describe("Numéro du plan à refaire (1 = le premier)."),
+                prompt: z.string().min(3).max(4000).describe("La description corrigée de ce plan."),
+                negative_prompt: z.string().max(1000).optional(),
+                graine: graineSouple().optional().describe("Graine du nouvel aperçu (facultatif)."),
+              }),
+            )
+            .max(24),
+        )
+          .optional()
+          .describe("Les plans ratés à refaire. Vide ou absent : tout est bon, on finit le film."),
+      },
+    },
+    async (args) => result(() => continuerFilm(String(args.numero), (args.corrections as never) ?? [])),
   );
 
   server.registerTool(

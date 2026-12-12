@@ -1,9 +1,18 @@
 // 3, 2, 1… Action ! — créé par Alex Marceau Prevost. Licence MIT (voir LICENSE).
-import { stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
 import { publicError, ToolError } from "./errors.js";
-import { fetchAnimationLocal, startAnimationLocal, TAILLES, type FormatVideo } from "./local.js";
+import { assemblerPlanches, plancheContact } from "./extraire.js";
+import {
+  arreterCalcul,
+  continuerAnimationLocal,
+  fetchAnimationLocal,
+  startAnimationLocal,
+  TAILLES,
+  type FormatVideo,
+} from "./local.js";
 import { monterFilm, type MontageInput } from "./montage.js";
 import { lancerTravail } from "./suivi-montage.js";
 
@@ -11,6 +20,10 @@ import { lancerTravail } from "./suivi-montage.js";
  * Film complet en un seul appel : l'IA donne les plans (une image clé et une description par plan),
  * l'outil met tous les clips dans la file de ComfyUI, les récupère un par un, puis monte le film.
  * Un seul numéro de suivi pour tout le film, au lieu de dizaines d'appels d'outils.
+ *
+ * Avec apercu=true, on « ajuste le tir » plan par plan avant de tout calculer : chaque plan ne
+ * calcule que son début, l'IA regarde une planche (une ligne d'images par plan), corrige les
+ * plans ratés avec continuer_film, puis continuer_film sans corrections finit le film.
  */
 export type Plan = {
   image_path: string;
@@ -28,10 +41,32 @@ export type FilmInput = Omit<MontageInput, "scenes" | "largeur" | "hauteur_video
   enchainer?: boolean;
   /** Image sur laquelle le dernier plan doit finir (facultatif). */
   image_finale_path?: string;
+  /** Ajuster le tir : d'abord un aperçu de chaque plan, puis continuer_film. */
+  apercu?: boolean;
+  /** Étape (sur 20) où les aperçus sont pris. */
+  apercu_etape?: number;
 };
 
-export async function lancerFilm(input: FilmInput) {
-  const plans = input.plans ?? [];
+export type Correction = { plan: number; prompt: string; negative_prompt?: string; graine?: number };
+
+type Montage = Omit<FilmInput, "plans" | "format" | "enchainer" | "image_finale_path" | "apercu" | "apercu_etape">;
+
+/** Ce qu'on garde sur le disque entre faire_film (aperçus) et continuer_film. */
+type EtatFilm = {
+  numero: string;
+  plans: Plan[];
+  format: FormatVideo;
+  enchainer: boolean;
+  image_finale_path?: string;
+  apercu_etape?: number;
+  montage: Montage;
+  /** Par plan : le numéro de son aperçu et la vidéo d'aperçu quand elle est prête. */
+  apercus: Array<{ numero: string; video?: string }>;
+  /** Plan dont l'aperçu a été calculé en dernier : ComfyUI a encore son début en mémoire. */
+  dernier: number;
+};
+
+function verifierPlans(plans: Plan[]) {
   if (!plans.length) throw new ToolError("Donne au moins un plan (image_path + prompt).");
   if (plans.length > 24) throw new ToolError("24 plans au maximum par film.");
   for (const [i, p] of plans.entries()) {
@@ -40,6 +75,132 @@ export async function lancerFilm(input: FilmInput) {
     }
     if (!p.prompt?.trim()) throw new ToolError(`Plan ${i + 1} : il manque le prompt (ce qui se passe dans ce plan).`);
   }
+}
+
+function imageDeFin(plans: Plan[], i: number, enchainer: boolean, finale?: string) {
+  return enchainer ? (plans[i + 1]?.image_path ?? finale) : i === plans.length - 1 ? finale : undefined;
+}
+
+function demandeDuPlan(etat: Pick<EtatFilm, "plans" | "format" | "enchainer" | "image_finale_path">, i: number) {
+  const p = etat.plans[i]!;
+  const fin = imageDeFin(etat.plans, i, etat.enchainer, etat.image_finale_path);
+  return {
+    chemin: p.image_path,
+    prompt: p.prompt.trim(),
+    duree: Math.max(3, Math.min(Math.round(p.duree ?? 5), 15)),
+    negative_prompt: p.negative_prompt,
+    format: etat.format,
+    fin: fin ? { chemin: fin } : undefined,
+  };
+}
+
+// ------------------------------------------------------------ état sur le disque
+
+function fichierEtat(numero: string) {
+  if (!/^[a-f0-9]{12}$/.test(numero)) throw new ToolError(`Numéro de film invalide : ${numero}.`);
+  return path.join(config.outputDir, ".films", `${numero}.json`);
+}
+
+async function noterEtat(etat: EtatFilm) {
+  await mkdir(path.dirname(fichierEtat(etat.numero)), { recursive: true });
+  await writeFile(fichierEtat(etat.numero), JSON.stringify(etat), "utf8");
+}
+
+async function lireEtat(numero: string): Promise<EtatFilm> {
+  try {
+    return JSON.parse(await readFile(fichierEtat(numero), "utf8")) as EtatFilm;
+  } catch (error) {
+    if (error instanceof ToolError) throw error;
+    throw new ToolError(
+      `Aucun film en vérification avec le numéro ${numero} : il est déjà fini, ou il n’a pas été lancé avec apercu=true.`,
+    );
+  }
+}
+
+// ------------------------------------------------------------ attendre et monter
+
+type Dire = (etape: string, details?: Record<string, unknown>) => void;
+
+/** Attend une vidéo lancée (clip ou aperçu) et rend son chemin sur le disque. */
+async function attendreVideo(numero: string, nom: string) {
+  const limite = Date.now() + config.comfyTimeoutMs * 2;
+  for (;;) {
+    const out = await fetchAnimationLocal(numero, 100);
+    if (out.pret) return out.video.savedPath;
+    if (Date.now() > limite) throw new ToolError(`${nom} n’était toujours pas prêt après une très longue attente.`);
+  }
+}
+
+/** Attend les clips dans l'ordre des plans, puis monte le film. */
+async function attendreEtMonter(dire: Dire, clips: string[], format: FormatVideo, montage: Montage, estimation: number) {
+  const scenes: Array<{ video_path: string }> = [];
+  for (const [i, clip] of clips.entries()) {
+    dire(`clip ${i + 1} sur ${clips.length} en calcul`, { clips_prets: i, clips_total: clips.length, temps_estime_secondes: estimation });
+    scenes.push({ video_path: await attendreVideo(clip, `Le clip ${i + 1}`) });
+  }
+  dire("montage du film", { clips_prets: clips.length, clips_total: clips.length, temps_estime_secondes: estimation });
+  const film = await monterFilm({
+    ...montage,
+    scenes,
+    largeur: TAILLES[format].largeur,
+    hauteur_video: TAILLES[format].hauteur,
+    images_par_seconde: config.localFps,
+  });
+  return { ...film, info: { ...film.info, clips: scenes.map((s) => s.video_path) } } as typeof film;
+}
+
+/**
+ * Attend les aperçus encore en calcul, puis fait UNE planche : une ligne de 6 images par plan,
+ * dans l'ordre des plans. C'est ce que l'IA regarde pour juger tout le film d'un coup.
+ */
+async function preparerVerification(dire: Dire, etat: EtatFilm, estimation: number) {
+  for (const [i, a] of etat.apercus.entries()) {
+    if (a.video) continue;
+    dire(`aperçu du plan ${i + 1} sur ${etat.plans.length} en calcul`, {
+      apercus_prets: etat.apercus.filter((x) => x.video).length,
+      plans: etat.plans.length,
+      temps_estime_secondes: estimation,
+    });
+    a.video = await attendreVideo(a.numero, `L’aperçu du plan ${i + 1}`);
+    await noterEtat(etat);
+  }
+  dire("planche des aperçus");
+  const lignes: string[] = [];
+  for (const a of etat.apercus) {
+    lignes.push((await plancheContact({ video_path: a.video!, images: 6, colonnes: 6, largeur_image: 160 })).savedPath);
+  }
+  const planche = await assemblerPlanches(lignes, path.join(config.outputDir, `film-${etat.numero}-apercus-${randomUUID().slice(0, 6)}.jpg`));
+  for (const ligne of lignes) await unlink(ligne).catch(() => undefined);
+  return {
+    data: planche.data,
+    mimeType: "image/jpeg",
+    savedPath: planche.savedPath,
+    estImage: true,
+    info: {
+      statut: "apercus_prets",
+      type: "film",
+      numero: etat.numero,
+      planche: planche.savedPath,
+      lecture: "Une ligne par plan, dans l’ordre (ligne 1 = plan 1). Chaque ligne va du début à la fin du plan, de gauche à droite.",
+      plans: etat.plans.map((p, i) => ({ plan: i + 1, prompt: p.prompt, apercu: etat.apercus[i]!.video })),
+      prochaine_action: {
+        si_tout_est_bon: { outil: "continuer_film", numero: etat.numero },
+        si_des_plans_sont_rates: {
+          outil: "continuer_film",
+          numero: etat.numero,
+          corrections: "[{ plan: <numéro>, prompt: \"description corrigée\" }]",
+          note: "Seuls les plans corrigés refont leur aperçu ; la planche revient ensuite.",
+        },
+      },
+    },
+  };
+}
+
+// ------------------------------------------------------------------- les outils
+
+export async function lancerFilm(input: FilmInput) {
+  const plans = input.plans ?? [];
+  verifierPlans(plans);
   if (input.image_finale_path && !path.isAbsolute(input.image_finale_path)) {
     throw new ToolError("image_finale_path doit être un chemin absolu.");
   }
@@ -53,59 +214,55 @@ export async function lancerFilm(input: FilmInput) {
   }
   const format = input.format ?? "vertical";
   const enchainer = input.enchainer !== false;
+  const { plans: _p, format: _f, enchainer: _e, image_finale_path: _i, apercu, apercu_etape, ...montage } = input;
+  const base = { plans, format, enchainer, image_finale_path: input.image_finale_path };
 
-  // 1) Tous les clips partent dans la file de ComfyUI tout de suite : même si l'outil redémarre,
-  //    ils continuent de se calculer, et leurs numéros permettent de les récupérer un par un.
+  // 1) Tous les clips (ou tous les aperçus) partent dans la file de ComfyUI tout de suite : même si
+  //    l'outil redémarre, ils continuent de se calculer, et leurs numéros permettent de les récupérer.
   const clips: Array<{ numero: string; estimation: number }> = [];
-  for (const [i, p] of plans.entries()) {
-    const fin = enchainer ? (plans[i + 1]?.image_path ?? input.image_finale_path) : i === plans.length - 1 ? input.image_finale_path : undefined;
+  for (const [i] of plans.entries()) {
     try {
-      const lance = await startAnimationLocal({
-        chemin: p.image_path,
-        prompt: p.prompt.trim(),
-        duree: Math.max(3, Math.min(Math.round(p.duree ?? 5), 15)),
-        negative_prompt: p.negative_prompt,
-        format,
-        fin: fin ? { chemin: fin } : undefined,
-      });
+      const lance = await startAnimationLocal({ ...demandeDuPlan(base, i), ...(apercu ? { apercu: true, apercu_etape } : {}) });
       clips.push({ numero: lance.numero, estimation: lance.temps_estime_secondes });
     } catch (error) {
       // Les clips déjà lancés continuent de se calculer : on donne leurs numéros pour ne pas les perdre.
       const deja = clips.length
-        ? ` Les ${clips.length} premiers clips sont déjà lancés : récupère-les avec recuperer_video (numéros ${clips.map((c) => c.numero).join(", ")}).`
+        ? ` Les ${clips.length} premiers ${apercu ? "aperçus" : "clips"} sont déjà lancés (numéros ${clips.map((c) => c.numero).join(", ")}) : arrête-les avec arreter_calcul ou récupère-les avec recuperer_video.`
         : "";
       throw new ToolError(`Plan ${i + 1} : ${publicError(error)}${deja}`);
     }
   }
+
+  if (apercu) {
+    const numero = randomUUID().replace(/-/g, "").slice(0, 12);
+    const etat: EtatFilm = {
+      numero, ...base, apercu_etape, montage,
+      apercus: clips.map((c) => ({ numero: c.numero })),
+      dernier: plans.length - 1,
+    };
+    await noterEtat(etat);
+    const estimation = clips.reduce((n, c) => n + c.estimation, 0) + 10;
+    lancerTravail((dire) => preparerVerification(dire, etat, estimation) as never, numero);
+    return {
+      statut: "en_cours",
+      type: "film",
+      numero,
+      plans: plans.length,
+      apercu: true,
+      temps_estime_secondes: estimation,
+      message: `Aperçus lancés pour les ${plans.length} plans. Compte environ ${Math.max(1, Math.round(estimation / 60))} minutes, puis une planche montre tous les plans d’un coup.`,
+      prochaine_action: {
+        outil: "recuperer_video",
+        numero,
+        attente_secondes: 100,
+        consigne:
+          "Rappelle recuperer_video avec ce numéro tant que statut = en_cours. Quand statut = apercus_prets, regarde la planche et appelle continuer_film (avec ou sans corrections).",
+      },
+    };
+  }
+
   const estimation = clips.reduce((n, c) => n + c.estimation, 0) + 60;
-
-  // 2) En arrière-plan : on récupère chaque clip dans l'ordre, puis on monte le film.
-  const { plans: _plans, format: _format, enchainer: _enchainer, image_finale_path: _finale, ...montage } = input;
-  const numero = lancerTravail(async (dire) => {
-    const scenes: Array<{ video_path: string }> = [];
-    for (const [i, clip] of clips.entries()) {
-      dire(`clip ${i + 1} sur ${clips.length} en calcul`, { clips_prets: i, clips_total: clips.length, temps_estime_secondes: estimation });
-      const limite = Date.now() + config.comfyTimeoutMs * 2;
-      for (;;) {
-        const out = await fetchAnimationLocal(clip.numero, 100);
-        if (out.pret) {
-          scenes.push({ video_path: out.video.savedPath });
-          break;
-        }
-        if (Date.now() > limite) throw new ToolError(`Le clip ${i + 1} n’était toujours pas prêt après une très longue attente.`);
-      }
-    }
-    dire("montage du film", { clips_prets: clips.length, clips_total: clips.length, temps_estime_secondes: estimation });
-    const film = await monterFilm({
-      ...montage,
-      scenes,
-      largeur: TAILLES[format].largeur,
-      hauteur_video: TAILLES[format].hauteur,
-      images_par_seconde: config.localFps,
-    });
-    return { ...film, info: { ...film.info, clips: scenes.map((s) => s.video_path) } } as typeof film;
-  });
-
+  const numero = lancerTravail((dire) => attendreEtMonter(dire, clips.map((c) => c.numero), format, montage, estimation));
   return {
     statut: "en_cours",
     type: "film",
@@ -120,6 +277,83 @@ export async function lancerFilm(input: FilmInput) {
       attente_secondes: 100,
       consigne:
         "Rappelle recuperer_video avec ce numéro tant que statut = en_cours (la réponse dit quel clip est en calcul). Ne relance pas faire_film et n’invente pas de résultat. Si l’outil redémarre, les clips restent récupérables un par un avec numeros_des_clips, puis monter_film.",
+    },
+  };
+}
+
+/**
+ * Après les aperçus d'un film : avec des corrections, refait l'aperçu des plans corrigés seulement ;
+ * sans corrections, finit tous les plans à partir de leur aperçu et monte le film.
+ */
+export async function continuerFilm(numero: string, corrections: Correction[] = []) {
+  const etat = await lireEtat(numero);
+  if (etat.apercus.some((a) => !a.video)) {
+    throw new ToolError("Les aperçus ne sont pas tous prêts. Attends la planche avec recuperer_video, puis continue.");
+  }
+
+  if (corrections.length) {
+    const vus = new Set<number>();
+    for (const c of corrections) {
+      if (!Number.isInteger(c.plan) || c.plan < 1 || c.plan > etat.plans.length) {
+        throw new ToolError(`Correction : le plan ${c.plan} n’existe pas (1 à ${etat.plans.length}).`);
+      }
+      if (vus.has(c.plan)) throw new ToolError(`Correction : le plan ${c.plan} est donné deux fois.`);
+      if (!c.prompt?.trim()) throw new ToolError(`Correction du plan ${c.plan} : il manque le prompt corrigé.`);
+      vus.add(c.plan);
+    }
+    let estimation = 10;
+    for (const c of corrections) {
+      const i = c.plan - 1;
+      await arreterCalcul(etat.apercus[i]!.numero).catch(() => undefined);   // libère l'ancien aperçu
+      etat.plans[i] = { ...etat.plans[i]!, prompt: c.prompt.trim(), negative_prompt: c.negative_prompt ?? etat.plans[i]!.negative_prompt };
+      const lance = await startAnimationLocal({
+        ...demandeDuPlan(etat, i),
+        apercu: true,
+        apercu_etape: etat.apercu_etape,
+        graine: c.graine,
+      });
+      etat.apercus[i] = { numero: lance.numero };
+      etat.dernier = i;
+      estimation += lance.temps_estime_secondes;
+      await noterEtat(etat);
+    }
+    lancerTravail((dire) => preparerVerification(dire, etat, estimation) as never, numero);
+    return {
+      statut: "en_cours",
+      type: "film",
+      numero,
+      plans_corriges: corrections.map((c) => c.plan),
+      temps_estime_secondes: estimation,
+      message: `Nouvel aperçu pour ${corrections.length === 1 ? "le plan" : "les plans"} ${corrections.map((c) => c.plan).join(", ")}. La planche revient ensuite avec tous les plans.`,
+      prochaine_action: { outil: "recuperer_video", numero, attente_secondes: 100 },
+    };
+  }
+
+  // Tout est bon : chaque plan reprend au point de son aperçu. Le plan calculé en dernier passe
+  // en premier, parce que ComfyUI a encore son début en mémoire et n'a pas à le refaire.
+  const ordre = [etat.dernier, ...etat.plans.map((_, i) => i).filter((i) => i !== etat.dernier)];
+  const clips: string[] = new Array(etat.plans.length);
+  let estimation = 60;
+  for (const i of ordre) {
+    const suite = await continuerAnimationLocal(etat.apercus[i]!.numero);
+    clips[i] = suite.numero;
+    estimation += suite.temps_estime_secondes;
+  }
+  await unlink(fichierEtat(numero)).catch(() => undefined);
+  lancerTravail((dire) => attendreEtMonter(dire, clips, etat.format, etat.montage, estimation), numero);
+  return {
+    statut: "en_cours",
+    type: "film",
+    numero,
+    plans: etat.plans.length,
+    numeros_des_clips: clips,
+    temps_estime_secondes: estimation,
+    message: `Tous les plans sont bons : la suite de chaque plan est lancée, puis le montage. Compte environ ${Math.max(1, Math.round(estimation / 60))} minutes.`,
+    prochaine_action: {
+      outil: "recuperer_video",
+      numero,
+      attente_secondes: 100,
+      consigne: "Rappelle recuperer_video avec ce numéro tant que statut = en_cours. Le film monté revient à la fin.",
     },
   };
 }

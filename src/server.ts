@@ -459,7 +459,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Monter le film",
       description:
-        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image), fluide (48 images/s) et musique (musique de fond avec une étiquette titre + pochette dans un coin). Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse. Si le montage dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro jusqu’à ce que le film soit prêt, sans relancer monter_film.",
+        "Colle des scènes vidéo bout à bout (même taille, même cadence) et place des répliques au bon moment. Chaque réplique est un texte lu par une voix Piper (voix, locuteur, hauteur, vitesse) ou un son déjà prêt (audio_path). Options : sous_titres (les répliques écrites en bas de l’image), fluide (48 images/s), musique (musique de fond avec une étiquette titre + pochette dans un coin), transition_secondes (fondu entre les scènes), fondu_debut_secondes / fondu_fin_secondes, titre et generique. Tout se fait sur l’ordinateur avec FFmpeg ; le film revient dans la réponse. Si le montage dépasse environ 50 secondes, la réponse donne statut = en_cours et un numéro : appelle alors recuperer_video avec ce numéro jusqu’à ce que le film soit prêt, sans relancer monter_film.",
       inputSchema: {
         scenes: z
           .array(
@@ -492,6 +492,26 @@ export function createMcpServer(): McpServer {
         images_par_seconde: z.number().int().min(8).max(60).optional(),
         sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
         fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
+        transition_secondes: z.number().min(0).max(3).optional().describe("Fondu enchaîné entre les scènes (ex. 0.5). 0 = coupe franche. Chaque fondu raccourcit le film de sa durée : décale les répliques en conséquence."),
+        fondu_debut_secondes: z.number().min(0).max(10).optional().describe("Le film s’ouvre depuis le noir."),
+        fondu_fin_secondes: z.number().min(0).max(10).optional().describe("Le film se ferme au noir."),
+        titre: jsonSouple(
+          z.object({
+            texte: z.string().max(120).describe("Titre du film, affiché au milieu de l’image au début."),
+            sous_titre: z.string().max(160).optional().describe("Petite ligne sous le titre."),
+            duree_secondes: z.number().min(1).max(15).optional().describe("3 secondes par défaut."),
+          }),
+        )
+          .optional()
+          .describe("Titre au début du film."),
+        generique: jsonSouple(
+          z.object({
+            lignes: z.array(z.string().max(120)).min(1).max(12).describe("Lignes du générique, ex. [\"Un film de …\", \"Fait avec 3-2-1-action\"]."),
+            duree_secondes: z.number().min(1).max(20).optional().describe("4 secondes par défaut."),
+          }),
+        )
+          .optional()
+          .describe("Générique de fin sur un écran noir ajouté après la dernière scène."),
         musique: jsonSouple(
           z.object({
             audio_path: z.string().describe("Chemin absolu du fichier de musique de l’utilisateur (.mp3, .wav, .m4a…)."),

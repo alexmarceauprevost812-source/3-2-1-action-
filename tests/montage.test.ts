@@ -154,4 +154,53 @@ describe.skipIf(!hasFfmpeg())("monter_film (avec FFmpeg réel)", () => {
     const bande = execFileSync("ffmpeg", ["-v", "error", "-ss", "0.3", "-i", out.savedPath, "-frames:v", "1", "-vf", `crop=${e.texte.largeur}:${e.h}:${e.texte.x}:${e.y},format=gray`, "-f", "rawvideo", "-"]);
     expect(bande.reduce((m, x) => Math.max(m, x), 0)).toBeGreaterThan(180);
   }, 60_000);
+
+  it("fondus entre les scènes, ouverture et fermeture au noir, titre et générique", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "321-fondus-test-"));
+    const rouge = path.join(tmp, "rouge.mp4");
+    const bleu = path.join(tmp, "bleu.mp4");
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=red:size=640x640:rate=24:duration=3", "-pix_fmt", "yuv420p", rouge]);
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:size=640x640:rate=24:duration=3", "-pix_fmt", "yuv420p", bleu]);
+
+    process.env.SORTIE_VIDEOS = tmp;
+    const { monterFilm } = await import("../src/montage.js");
+    const out = await monterFilm({
+      scenes: [{ video_path: rouge }, { video_path: bleu }],
+      largeur: 640,
+      hauteur_video: 640,
+      transition_secondes: 1,
+      fondu_debut_secondes: 1,
+      fondu_fin_secondes: 1,
+      titre: { texte: "Mon film" },
+      generique: { lignes: ["Un film de test", "Fait avec 3-2-1-action"], duree_secondes: 3 },
+      output_path: path.join(tmp, "film.mp4"),
+    });
+    // 3 + 3 + 3 (générique) moins 2 fondus d’une seconde = 7 secondes.
+    expect(out.info.duree_secondes).toBeGreaterThan(6.8);
+    expect(out.info.duree_secondes).toBeLessThan(7.2);
+    expect(out.info.transition_secondes).toBe(1);
+
+    const pixel = (x: number, y: number, t: number) => {
+      const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", out.savedPath, "-frames:v", "1", "-vf", `crop=8:8:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+      return [raw[0]!, raw[1]!, raw[2]!];
+    };
+    const maxZone = (t: number) => {
+      const raw = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", out.savedPath, "-frames:v", "1", "-vf", "crop=440:200:100:200,format=gray", "-f", "rawvideo", "-"]);
+      return raw.reduce((m, x) => Math.max(m, x), 0);
+    };
+    // Ouverture : presque noir au tout début, rouge ensuite.
+    expect(pixel(20, 20, 0.05)[0]).toBeLessThan(60);
+    expect(pixel(20, 20, 1.6)[0]).toBeGreaterThan(180);
+    // Milieu du fondu rouge → bleu (de 2 s à 3 s) : un mélange des deux.
+    const [r, , b] = pixel(20, 20, 2.5);
+    expect(r).toBeGreaterThan(50);
+    expect(b).toBeGreaterThan(50);
+    // Le titre est écrit en blanc au milieu pendant les premières secondes.
+    expect(maxZone(1.6)).toBeGreaterThan(200);
+    // Générique : fond noir dans le coin, texte clair au milieu.
+    expect(pixel(20, 20, 5.8).every((c) => c < 40)).toBe(true);
+    expect(maxZone(5.8)).toBeGreaterThan(180);
+    // Fermeture : tout est noir à la fin.
+    expect(maxZone(6.95)).toBeLessThan(60);
+  }, 60_000);
 });

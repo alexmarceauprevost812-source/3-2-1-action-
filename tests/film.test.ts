@@ -25,6 +25,11 @@ let client: Client;
 let transport: StdioClientTransport;
 const prompts: Array<Record<string, any>> = [];
 let uploads = 0;
+/** Quand vrai, le faux ComfyUI dit que les tâches calculent encore (pour simuler un redémarrage de l'outil). */
+let retenir = false;
+/** Nombre de prochains /prompt « suite » (nœud 80) à refuser, pour simuler une panne en chemin. */
+let refuserSuites = 0;
+let env: Record<string, string> = {};
 
 describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", () => {
   beforeAll(async () => {
@@ -41,18 +46,25 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
       req.on("end", () => res.json({ name: `img-${uploads}.png`, subfolder: "", type: "input" }));
     });
     app.post("/prompt", (req, res) => {
+      if (refuserSuites > 0 && req.body.prompt?.["80"] && !req.body.prompt?.["71"]) {
+        refuserSuites -= 1;
+        res.status(500).json({ error: "panne simulée" });
+        return;
+      }
       prompts.push(req.body.prompt);
       res.json({ prompt_id: `tache-${prompts.length}` });
     });
     app.get("/history/:id", (req, res) =>
-      res.json({
+      retenir ? res.json({}) : res.json({
         [req.params.id]: {
           status: { status_str: "success" },
           outputs: { "9": { gifs: [{ filename: `${req.params.id}.mp4`, subfolder: "", type: "output" }] } },
         },
       }),
     );
-    app.get("/queue", (_req, res) => res.json({ queue_running: [], queue_pending: [] }));
+    app.get("/queue", (_req, res) =>
+      res.json({ queue_running: retenir ? prompts.map((_, i) => [i, `tache-${i + 1}`]) : [], queue_pending: [] }),
+    );
     app.get("/view", (_req, res) => res.type("video/mp4").send(octets));
     await new Promise<void>((resolve) => {
       fakeComfy = app.listen(0, "127.0.0.1", () => resolve());
@@ -80,10 +92,7 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     await writeFile(path.join(tmp, "a.png"), png);
     await writeFile(path.join(tmp, "b.png"), png);
 
-    transport = new StdioClientTransport({
-      command: process.execPath,
-      args: ["dist/index.js"],
-      env: {
+    env = {
         ...(process.env as Record<string, string>),
         ELECTRON_RUN_AS_NODE: "1",
         VIDEO_BACKEND: "local",
@@ -95,12 +104,16 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
         COMFYUI_WORKFLOW_APERCU_DEBUT_FIN: path.join(tmp, "wf-apercu-fin.json"),
         COMFYUI_POLL_MS: "50",
         SORTIE_VIDEOS: path.join(tmp, "videos"),
-      },
-      stderr: "pipe",
-    });
+    };
+    await connecter();
+  }, 30_000);
+
+  /** (Re)lance l'outil : un nouveau processus, comme après un redémarrage de l'application d'IA. */
+  async function connecter() {
+    transport = new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "pipe" });
     client = new Client({ name: "test-film", version: "0.1.0" });
     await client.connect(transport);
-  }, 30_000);
+  }
 
   afterAll(async () => {
     await transport?.close();
@@ -238,6 +251,76 @@ describe.skipIf(!hasFfmpeg())("faire_film (clips + montage, un seul numéro)", (
     // Le film est fini : continuer_film ne le connaît plus.
     const encore = await client.callTool({ name: "continuer_film", arguments: { numero: depart.numero } });
     expect(encore.isError).toBe(true);
+  }, 90_000);
+
+  it("l'outil redémarre pendant les aperçus : recuperer_video reprend le suivi et rend la planche", async () => {
+    retenir = true;
+    const lance = await client.callTool({
+      name: "faire_film",
+      arguments: {
+        plans: [
+          { image_path: path.join(tmp, "a.png"), prompt: "il salue" },
+          { image_path: path.join(tmp, "b.png"), prompt: "il sourit" },
+        ],
+        format: "carre",
+        apercu: true,
+      },
+    });
+    expect(lance.isError, JSON.stringify(lance.content)).toBeFalsy();
+    const { numero } = JSON.parse((lance.content as Array<{ text: string }>)[0]!.text);
+
+    // L'outil s'arrête pendant les aperçus (Claude fermé ou planté), puis repart.
+    await transport.close();
+    await connecter();
+    retenir = false;
+
+    const { info } = await attendre(numero, "apercus_prets");
+    expect(info.numero).toBe(numero);
+    expect(info.plans).toHaveLength(2);
+
+    const fin = await client.callTool({ name: "continuer_film", arguments: { numero } });
+    expect(fin.isError, JSON.stringify(fin.content)).toBeFalsy();
+    const { info: film } = await attendre(numero, "termine");
+    expect(film).toMatchObject({ type: "film", scenes: 2 });
+  }, 90_000);
+
+  it("une suite échoue en chemin : le 2e continuer_film relance seulement les plans qui restent", async () => {
+    const lance = await client.callTool({
+      name: "faire_film",
+      arguments: {
+        plans: [
+          { image_path: path.join(tmp, "a.png"), prompt: "il court" },
+          { image_path: path.join(tmp, "b.png"), prompt: "il saute" },
+        ],
+        format: "carre",
+        apercu: true,
+      },
+    });
+    const { numero } = JSON.parse((lance.content as Array<{ text: string }>)[0]!.text);
+    await attendre(numero, "apercus_prets");
+
+    // La 1re suite passe, la 2e est refusée par ComfyUI.
+    const avant = prompts.length;
+    refuserSuites = 0;
+    let vues = 0;
+    const original = prompts.push.bind(prompts);
+    prompts.push = (...items) => {
+      vues += items.filter((p) => p?.["80"]).length;
+      if (vues === 1) refuserSuites = 1;
+      return original(...items);
+    };
+    const rate = await client.callTool({ name: "continuer_film", arguments: { numero } });
+    prompts.push = original;
+    expect(rate.isError).toBe(true);
+    expect((rate.content as Array<{ text: string }>)[0]!.text).toContain("1 plan sur 2 déjà relancé");
+    expect(prompts.length).toBe(avant + 1);
+
+    // 2e essai : seul le plan qui reste est relancé, puis le film se finit.
+    const encore = await client.callTool({ name: "continuer_film", arguments: { numero } });
+    expect(encore.isError, JSON.stringify(encore.content)).toBeFalsy();
+    expect(prompts.length).toBe(avant + 2);
+    const { info: film } = await attendre(numero, "termine");
+    expect(film).toMatchObject({ type: "film", scenes: 2 });
   }, 90_000);
 
   it("refuse un plan sans description, avant de lancer quoi que ce soit", async () => {

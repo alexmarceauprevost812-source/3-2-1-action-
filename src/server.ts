@@ -9,7 +9,7 @@ import { animateImageLocal, arreterCalcul, continuerAnimationLocal, fetchAnimati
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
-import { continuerFilm, filmEnVerification, lancerFilm } from "./film.js";
+import { continuerFilm, filmEnVerification, lancerFilm, reprendreFilm } from "./film.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage, retoucherImage } from "./image.js";
@@ -549,6 +549,8 @@ export function createMcpServer(): McpServer {
       try {
         const numero = String(args.numero);
         const attente = Number(args.attente_secondes ?? 100);
+        // Après un redémarrage de l'outil, un film garde son état sur le disque : on relance son suivi.
+        if (!estUnMontage(numero)) await reprendreFilm(numero).catch(() => false);
         if (estUnMontage(numero)) {
           const film = (await attendreMontage(numero, Math.max(0, Math.min(attente, 100))))!;
           const resultat = film.pret ? (film.film as unknown as { estImage?: boolean; info: unknown; data: Buffer; mimeType: string }) : null;

@@ -44,6 +44,35 @@ Ce film a été **réalisé par Claude directement depuis le chat**, avec 3-2-1 
   <img src="docs/demo/credits.jpg" alt="Les trois écrans de crédits du film : ouverture, comment il a été fait, générique" width="720">
 </p>
 
+## 🎯 Ajuster le tir : l'idée qui rend l'outil spécial
+
+**Ajuster le tir** est une idée d'Alex Marceau Prevost, construite avec Claude dans 3-2-1 action et publiée le **12 décembre 2026**.
+
+L'IA regarde un **aperçu au milieu du calcul vidéo** et juge elle-même le résultat sur une planche d'images. Si le plan est bon, elle **reprend le calcul au même point**, sans refaire une seule étape. S'il est raté, elle corrige seulement ce plan-là. Dans un film de 12 plans, seuls les plans ratés sont refaits.
+
+À notre connaissance, aucun autre outil open source n'automatisait ce cycle de bout en bout à cette date. Des outils proches existent : aperçus en direct (WanGP, SwarmUI), relecture puis nouveau rendu complet (OpenDaemon ComfyUI MCP), brouillon puis version finale (Luma Ray3). La technique de base, couper l'échantillonnage avec `KSamplerAdvanced` et garder le bruit restant, est une méthode ComfyUI connue. Ce qui est nouveau ici, c'est que **l'agent IA fait tout le cycle lui-même**, plan par plan, sur une carte de 8 Go. Tu connais un outil qui le faisait avant ? Ouvre une issue, on corrigera cette page.
+
+**L'historique daté, public sur GitHub :**
+
+| Date et heure (heure de l'Est) | Étape |
+| --- | --- |
+| 12 déc. 2026, 01 h 32 | [Tir d'essai, graine au choix, arrêter le calcul (#37)](https://github.com/alexmarceauprevost812-source/3-2-1-action-/commit/66db5a18d246f5406d202d683a34d47d62fb7c20) |
+| 12 déc. 2026, **02 h 37** | [**Aperçu au milieu du vrai calcul, puis reprise au même point (#38)**](https://github.com/alexmarceauprevost812-source/3-2-1-action-/commit/8498a0c49df38ea4983af0c53dc700c3f6cf46a2) |
+| 12 déc. 2026, 04 h 20 | [Aperçu avec image de fin, planche de vérification (#39)](https://github.com/alexmarceauprevost812-source/3-2-1-action-/commit/e6ea52b41b71aecd111fdbaf13b2bd9696b2f598) |
+| 12 déc. 2026, 04 h 26 | [Ajuster le tir sur un film complet, plan par plan](https://github.com/alexmarceauprevost812-source/3-2-1-action-/commit/55eff99c113831846d8095f9b60541855bea82f3) |
+
+**Est-ce que ça fait gagner du temps ?** Mesures sur une RTX 5060 de 8 Go :
+
+| | Temps |
+| --- | --- |
+| Clip de 5 s calculé d'un coup | ~212 s |
+| Aperçu (arrêt au milieu du calcul) | ~95 s |
+| Suite après un aperçu accepté | ~150 s |
+
+- Plan bon du premier coup : 95 + 150 = 245 s, soit environ **15 % de plus** qu'un calcul direct.
+- Plan raté : on perd seulement 95 s au lieu de 212 s.
+- **L'aperçu devient rentable dès qu'environ 1 plan sur 5 est raté.** Dans le film de démo, c'était 2 plans sur 12.
+
 ## 💸 100 % gratuit, 100 % local
 
 3-2-1-action fait des vidéos complètes (image animée, voix, musique, montage) **sans abonnement ni clé API**. Tout est calculé par ta propre carte graphique.

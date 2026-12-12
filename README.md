@@ -24,7 +24,7 @@
 | Fonctionne hors ligne | **oui** (après l’installation) | non |
 | Compatible avec | Claude, ChatGPT, Kimi (MCP) | leur propre site |
 
-**Ce qu’il faut :** Windows 11, une carte NVIDIA (testé sur une RTX 5060 de 8 Go) et ComfyUI.
+**Ce qu’il faut :** Windows 11, une carte NVIDIA de 8 Go (testé sur une RTX 5060), environ 40 Go d’espace libre et ComfyUI. Une carte plus puissante fait les mêmes films, juste plus vite : voir [Matériel nécessaire](#matériel-nécessaire).
 **Option payante facultative :** fal.ai, si tu n’as pas de carte graphique (`VIDEO_BACKEND=fal`).
 **Exception pour l’instant :** `regarder_video` et `questionner_video` passent par Google Gemini et demandent une clé `GEMINI_API_KEY`. Une version locale est prévue.
 
@@ -163,10 +163,36 @@ Avec `cloner_voix`, ton personnage parle **avec ta voix** sans que tu t’enregi
 | | |
 | --- | --- |
 | Système | Windows 11 (testé), macOS et Linux pour la voix et le montage |
-| Carte graphique | NVIDIA, 8 Go de mémoire vidéo ou plus (testé sur une RTX 5060) |
-| Espace disque | environ 25 Go (ComfyUI + modèles) |
 | Logiciels | [Node.js](https://nodejs.org) 22 LTS ou plus, [Git](https://git-scm.com), [Comfy Desktop](https://www.comfy.org/download) |
 | Une IA compatible MCP | Claude (application de bureau), Kimi, ChatGPT Codex ou Cursor |
+
+### Matériel nécessaire
+
+L’outil est gratuit, mais c’est **ton ordinateur** qui fait le calcul. Voici le kit minimum, celui sur lequel tout a été construit et testé :
+
+| | Kit minimum (testé) | Kit plus puissant |
+| --- | --- | --- |
+| Carte graphique | **NVIDIA avec 8 Go de mémoire vidéo** (RTX 5060) | NVIDIA avec 12 à 24 Go |
+| Mémoire vive | 32 Go | 32 Go ou plus |
+| Espace disque libre | environ **40 Go**, sur un SSD (ComfyUI ≈ 10 Go, modèle vidéo ≈ 18 Go, modèle d’images ≈ 12 Go) | pareil |
+| Ce que ça change | tout fonctionne | **les mêmes films, juste plus vite** |
+
+Un ordinateur plus puissant ne débloque rien de plus : l’outil fait exactement les mêmes images et les mêmes films. Il attend seulement moins longtemps.
+
+Temps mesurés sur le kit minimum (RTX 5060, 8 Go) :
+
+| | Temps |
+| --- | --- |
+| Créer une image | environ 20 secondes |
+| Clip de 5 secondes | environ 3 min 30 |
+| Brouillon (3 secondes) | environ 1 min 30 |
+| Film d’une minute (11 clips + montage) | environ 40 minutes, sans rien toucher |
+| Voix, montage, sous-titres, musique | quelques secondes à quelques minutes |
+
+À savoir :
+- **Sans carte graphique NVIDIA**, la voix (Piper), le montage, les sous-titres, la musique et `extraire_image` marchent quand même, sur n’importe quel ordinateur récent. Seules les images et les animations ont besoin de la carte (ou du mode payant fal.ai).
+- Pas testé : moins de 8 Go de mémoire vidéo, 16 Go de mémoire vive, les cartes AMD ou Intel, et les Mac pour la vidéo. Ça ne veut pas dire que ça ne marche pas, seulement que personne ne l’a encore essayé.
+- Les options facultatives prennent un peu plus de place : Whisper (≈ 0,5 Go) et le clonage de voix (plusieurs Go).
 
 ### Option 1 — Ton IA l’installe pour toi
 

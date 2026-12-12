@@ -15,8 +15,9 @@
 ## Ce qu'il faut
 
 - Windows 11 (macOS et Linux marchent pour le montage et les voix, mais le mode vidéo local est testé sur Windows)
-- Une carte graphique NVIDIA (testé sur une RTX 5060 de 8 Go)
-- Environ 25 Go d'espace libre (ComfyUI + modèles)
+- Une carte graphique NVIDIA avec 8 Go de mémoire vidéo ou plus (kit minimum testé : RTX 5060 de 8 Go, 32 Go de mémoire vive). Une carte plus puissante fait les mêmes films, juste plus vite.
+- Environ 40 Go d'espace libre sur un SSD (ComfyUI ≈ 10 Go, modèle vidéo ≈ 18 Go, modèle d'images ≈ 12 Go). Vérifie l'espace libre avant tout téléchargement et dis à l'utilisateur ce qui manque.
+- Sans carte NVIDIA : la voix, le montage, les sous-titres et la musique marchent quand même ; dis-le à l'utilisateur plutôt que d'arrêter l'installation.
 - Node.js 22 LTS ou plus récent, Git
 
 ## Étapes

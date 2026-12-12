@@ -1,3 +1,4 @@
+// 3, 2, 1… Action ! — créé par Alex Marceau Prevost. Licence MIT (voir LICENSE).
 import { readFile, mkdir, writeFile, unlink } from "node:fs/promises";
 import { readdirSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";

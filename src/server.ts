@@ -1,3 +1,4 @@
+// 3, 2, 1… Action ! — créé par Alex Marceau Prevost. Licence MIT (voir LICENSE).
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { animateImage, type AnimationInput } from "./animation.js";
@@ -11,6 +12,7 @@ import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage } from "./image.js";
+import { SIGNATURE } from "./signature.js";
 import { extraireImage } from "./extraire.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
@@ -135,8 +137,10 @@ async function animate(args: Record<string, unknown>) {
 
 export function createMcpServer(): McpServer {
   const server = new McpServer({
-    name: "3-2-1-action",
-    version: "0.1.0",
+    name: SIGNATURE.nom,
+    title: SIGNATURE.titre,
+    version: SIGNATURE.version,
+    websiteUrl: SIGNATURE.depot,
   });
 
   server.registerTool(
@@ -152,6 +156,13 @@ export function createMcpServer(): McpServer {
           type: "text" as const,
           text: JSON.stringify(
             {
+              outil: {
+                nom: SIGNATURE.titre,
+                version: SIGNATURE.version,
+                auteur: SIGNATURE.auteur,
+                licence: SIGNATURE.licence,
+                depot: SIGNATURE.depot,
+              },
               ...configurationStatus(),
               demarrage_auto_comfyui: config.videoBackend === "local" ? etatDemarrageAuto() : { actif: false },
             },

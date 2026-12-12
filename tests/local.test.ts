@@ -105,6 +105,7 @@ beforeAll(async () => {
       ...process.env,
       ELECTRON_RUN_AS_NODE: "1",
       VIDEO_BACKEND: "local",
+      COMFYUI_DEMARRAGE_AUTO: "non", // jamais le vrai ComfyUI de l’ordinateur
       COMFYUI_URL: `http://127.0.0.1:${port}`,
       COMFYUI_WORKFLOW: path.join(tmp, "wf.json"),
       COMFYUI_WORKFLOW_DEBUT_FIN: path.join(tmp, "wf-fin.json"),

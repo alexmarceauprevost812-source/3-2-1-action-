@@ -357,6 +357,33 @@ function finDuJournal(): string {
 }
 
 /**
+ * Sur Windows, Node ferme de force ses programmes enfants quand il s'arrête : ComfyUI mourait avec
+ * l'outil, même avec une vidéo en calcul. On passe donc par un petit relais détaché, qui lance
+ * ComfyUI sans fenêtre et s'arrête en même temps que lui. (Détacher Python directement ferait
+ * apparaître des fenêtres noires pour les programmes qu'il lance.)
+ */
+const RELAIS_WINDOWS = `
+const [programme, ...args] = process.argv.slice(1);
+const e = require("node:child_process").spawn(programme, args, { stdio: "inherit", windowsHide: true });
+e.once("exit", (code) => process.exit(code ?? 1));
+e.once("error", (err) => { console.error(String(err)); process.exit(1); });
+`;
+
+function lancerProgramme(lancement: LancementComfy, journal: number) {
+  const windows = process.platform === "win32";
+  const programme = windows ? process.execPath : lancement.python;
+  const args = windows ? ["-e", RELAIS_WINDOWS, "--", lancement.python, ...lancement.args] : lancement.args;
+  const e = spawn(programme, args, {
+    cwd: lancement.cwd,
+    windowsHide: true,
+    detached: windows,
+    stdio: ["ignore", journal, journal],
+    env: { ...process.env, PYTHONIOENCODING: "utf-8", ...(windows ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
+  });
+  return { e, programme };
+}
+
+/**
  * Lance ComfyUI en arrière-plan s'il ne répond pas et qu'on sait comment le lancer.
  * Renvoie true si ComfyUI répond au retour. Plusieurs appels en même temps partagent le même démarrage.
  */
@@ -373,15 +400,10 @@ export async function demarrerComfySiBesoin(): Promise<boolean> {
       fichierJournal = path.join(os.tmpdir(), "3-2-1-action-comfyui.log");
       const journal = fs.openSync(fichierJournal, "w");
       installerNettoyage();
-      const e = spawn(lancement.python, lancement.args, {
-        cwd: lancement.cwd,
-        windowsHide: true,
-        stdio: ["ignore", journal, journal],
-        env: { ...process.env, PYTHONIOENCODING: "utf-8" },
-      });
+      const { e, programme } = lancerProgramme(lancement, journal);
       fs.closeSync(journal);
       enfant = e;
-      if (e.pid) noterPid(e.pid, path.basename(lancement.python));
+      if (e.pid) noterPid(e.pid, path.basename(programme));
       const etat: { sortie: number | null } = { sortie: null };
       e.once("exit", (code) => {
         etat.sortie = code ?? -1;

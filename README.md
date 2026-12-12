@@ -9,8 +9,10 @@
 **Outil MCP pour les IA compatibles — pas une application.** Il permet à une IA de transformer une image en vraie vidéo, de lui donner une voix et de monter un petit film, directement depuis une conversation.
 
 <p align="center">
-  <img src="docs/demo-sorcier-matrix.gif" alt="Démo : le chapeau du sorcier se fond en capuchon, avec une pluie de 0 et de 1 qui tombe derrière lui" width="360">
-  <br><em>Fait avec 3-2-1-action depuis un chat : animation sur ma propre carte graphique, pluie Matrix ajoutée derrière le personnage.</em>
+  <img src="docs/demo-camionneur.gif" alt="Démo : un camionneur en dessin animé salue de la main, puis prend son volant à deux mains" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/demo-sorcier-matrix.gif" alt="Démo : le chapeau du sorcier se fond en capuchon, avec une pluie de 0 et de 1 qui tombe derrière lui" width="300">
+  <br><em>Faits avec 3-2-1-action depuis un chat, pour 0 $, sur ma propre carte graphique.<br>À gauche : deux clips enchaînés, et une voix qui dit « Ça conduit mieux à deux mains ! ». À droite : une animation avec une pluie Matrix ajoutée derrière le personnage.</em>
 </p>
 
 ## 💸 100 % gratuit, 100 % local

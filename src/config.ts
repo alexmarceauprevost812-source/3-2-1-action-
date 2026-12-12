@@ -34,6 +34,10 @@ export const config = {
     root,
     process.env.COMFYUI_WORKFLOW_IMAGE?.trim() || "workflows/image-zimage-turbo.json",
   ),
+  comfyWorkflowApercu: path.resolve(
+    root,
+    process.env.COMFYUI_WORKFLOW_APERCU?.trim() || "workflows/animation-apercu.json",
+  ),
   comfyWorkflowRetouche: path.resolve(
     root,
     process.env.COMFYUI_WORKFLOW_RETOUCHE?.trim() || "workflows/image-zimage-retouche.json",

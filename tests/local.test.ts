@@ -289,7 +289,7 @@ describe("moteur local (ComfyUI)", () => {
     expect(JSON.stringify(lastPrompt?.["70"])).toBe(debut);
     expect(lastPrompt?.["60"].inputs.image).toBe(image);
     expect(lastPrompt?.["71"]).toBeUndefined();
-    expect(lastPrompt?.["80"].inputs).toMatchObject({ add_noise: "disable", noise_seed: 55, start_at_step: 6, return_with_leftover_noise: "disable", latent_image: ["70", 0] });
+    expect(lastPrompt?.["80"].inputs).toMatchObject({ add_noise: "disable", noise_seed: 55, start_at_step: 6, return_with_leftover_noise: "disable", latent_image: ["76", 0] });
     expect(uploads).toBe(avant + 1); // une seule image envoyée pour les deux parties
     const nouveau = JSON.parse((suite.content as Array<{ text: string }>)[0].text).numero;
     expect(nouveau).not.toBe(numero);

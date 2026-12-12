@@ -166,7 +166,7 @@
         0
       ],
       "latent_image": [
-        "70",
+        "76",
         0
       ]
     }
@@ -236,7 +236,7 @@
         0
       ],
       "latent_image": [
-        "70",
+        "76",
         0
       ]
     }
@@ -279,6 +279,32 @@
         "82",
         0
       ]
+    }
+  },
+  "75": {
+    "class_type": "LatentCut",
+    "inputs": {
+      "samples": [
+        "55",
+        0
+      ],
+      "dim": "t",
+      "index": 0,
+      "amount": 1
+    }
+  },
+  "76": {
+    "class_type": "ReplaceVideoLatentFrames",
+    "inputs": {
+      "destination": [
+        "70",
+        0
+      ],
+      "source": [
+        "75",
+        0
+      ],
+      "index": 0
     }
   }
 }

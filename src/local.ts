@@ -706,12 +706,28 @@ async function registerJob(job: LocalJob, estimationSecondes?: number) {
   };
 }
 
+// Deux demandes en même temps pour le même numéro (l'IA a été interrompue, puis redemande) :
+// la deuxième attend la première au lieu d'essayer d'enregistrer le même fichier une deuxième fois.
+const recuperations = new Map<string, Promise<unknown>>();
+
 /** Va chercher une vidéo lancée en mode parallèle, en attendant au plus `attente` secondes. */
 export async function fetchAnimationLocal(numero: string, attenteSecondes = 60, plafondSecondes = 100) {
+  const avant = recuperations.get(numero);
+  if (avant) await avant.catch(() => undefined);
+  const travail = recupererUneFois(numero, attenteSecondes, plafondSecondes);
+  recuperations.set(numero, travail);
+  try {
+    return await travail;
+  } finally {
+    if (recuperations.get(numero) === travail) recuperations.delete(numero);
+  }
+}
+
+async function recupererUneFois(numero: string, attenteSecondes: number, plafondSecondes: number) {
   const job = await retrouverTache(numero);
   if (!job) {
     throw new ToolError(
-      `Aucune vidéo numéro ${numero} : elle a déjà été récupérée, ou elle est trop vieille. Regarde dans ${config.outputDir}.`,
+      `Aucune vidéo numéro ${numero} : elle a déjà été récupérée (elle est alors enregistrée sur l’ordinateur, à l’endroit demandé ou dans ${config.outputDir}), ou elle est trop vieille.`,
     );
   }
   const deadline = Date.now() + Math.max(0, Math.min(attenteSecondes, plafondSecondes)) * 1000;

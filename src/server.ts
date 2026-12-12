@@ -9,6 +9,7 @@ import { animateImageLocal, fetchAnimationLocal, startAnimationLocal, startParol
 import { publicError } from "./errors.js";
 import { faireParler, listerVoix } from "./voix.js";
 import { attendreMontage, estUnMontage, lancerMontage } from "./suivi-montage.js";
+import { lancerFilm } from "./film.js";
 import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage } from "./image.js";
@@ -55,6 +56,63 @@ const imageFinSource = {
 const videoSource = {
   video_path: z.string().optional().describe("Chemin absolu de la vidéo locale."),
   video_url: z.string().url().optional().describe("URL HTTPS publique de la vidéo."),
+};
+
+/** Options de montage partagées par monter_film et faire_film. */
+const optionsMontage = {
+  repliques: z
+    .array(
+      z.object({
+        texte: z.string().max(1000).optional(),
+        audio_path: z.string().optional(),
+        voix: z.string().optional().describe("siwis, tom, gilles, upmc… (voir lister_voix)"),
+        locuteur: z.number().int().min(0).max(20).optional(),
+        debut_secondes: z.number().min(0).describe("Moment où la réplique commence dans le film."),
+        hauteur: z.number().min(0.5).max(2).optional().describe("1 normal, 1.2 plus aigu, 0.85 plus grave."),
+        vitesse: z.number().min(0.5).max(2).optional().describe("1 normal, 1.3 plus rapide."),
+        volume: z.number().min(0).max(3).optional(),
+        sous_titre: z.string().max(1000).optional().describe("Texte du sous-titre pour un son fourni (audio_path). Sans lui, Whisper l’écrit tout seul."),
+      }),
+    )
+    .max(60)
+    .optional(),
+  sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
+  fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
+  transition_secondes: z.number().min(0).max(3).optional().describe("Fondu enchaîné entre les scènes (ex. 0.5). 0 = coupe franche. Chaque fondu raccourcit le film de sa durée : décale les répliques en conséquence."),
+  fondu_debut_secondes: z.number().min(0).max(10).optional().describe("Le film s’ouvre depuis le noir."),
+  fondu_fin_secondes: z.number().min(0).max(10).optional().describe("Le film se ferme au noir."),
+  titre: jsonSouple(
+    z.object({
+      texte: z.string().max(120).describe("Titre du film, affiché au milieu de l’image au début."),
+      sous_titre: z.string().max(160).optional().describe("Petite ligne sous le titre."),
+      duree_secondes: z.number().min(1).max(15).optional().describe("3 secondes par défaut."),
+    }),
+  )
+    .optional()
+    .describe("Titre au début du film."),
+  generique: jsonSouple(
+    z.object({
+      lignes: z.array(z.string().max(120)).min(1).max(12).describe("Lignes du générique, ex. [\"Un film de …\", \"Fait avec 3-2-1-action\"]."),
+      duree_secondes: z.number().min(1).max(20).optional().describe("4 secondes par défaut."),
+    }),
+  )
+    .optional()
+    .describe("Générique de fin sur un écran noir ajouté après la dernière scène."),
+  musique: jsonSouple(
+    z.object({
+      audio_path: z.string().describe("Chemin absolu du fichier de musique de l’utilisateur (.mp3, .wav, .m4a…)."),
+      volume: z.number().min(0).max(2).optional().describe("0.3 par défaut (laisse entendre les voix) ; 1 = volume d’origine."),
+      depart_secondes: z.number().min(0).optional().describe("Où commencer dans la chanson."),
+      fondu_secondes: z.number().min(0).max(10).optional().describe("Fondu au début et à la fin (1.5 par défaut)."),
+      titre: z.string().max(120).optional().describe("Titre de la chanson : affiche une petite étiquette dans un coin, qui défile si le texte est long."),
+      artiste: z.string().max(120).optional().describe("Artiste, affiché après le titre."),
+      pochette_path: z.string().optional().describe("Image de la pochette fournie par l’utilisateur (facultatif), affichée en petit carré dans l’étiquette."),
+      coin: z.enum(["bas_gauche", "bas_droite", "haut_gauche", "haut_droite"]).optional().describe("Coin de l’étiquette (bas_gauche par défaut)."),
+    }),
+  )
+    .optional()
+    .describe("Musique de fond. La musique doit être un fichier que l’utilisateur possède ; l’outil ne télécharge rien."),
+  output_path: z.string().optional(),
 };
 
 async function result(work: () => Promise<unknown>) {
@@ -455,6 +513,35 @@ export function createMcpServer(): McpServer {
   );
 
   server.registerTool(
+    "faire_film",
+    {
+      title: "Faire un film complet",
+      description:
+        "Fait un film complet en UN seul appel (IA locale) : tu donnes les plans (une image clé et une description par plan), l’outil calcule tous les clips l’un après l’autre puis monte le film avec les répliques, la musique, le titre et le générique. Par défaut chaque plan finit exactement sur l’image du plan suivant (méthode des images clés, sans coupure). Répond tout de suite avec un numéro : appelle ensuite recuperer_video avec ce numéro (attente_secondes=100) tant que statut = en_cours ; la réponse dit quel clip est en calcul. Compte environ 3 min 30 par clip de 5 secondes. Crée d’abord les images clés avec creer_image (même graine, même personnage).",
+      inputSchema: {
+        plans: jsonSouple(
+          z
+            .array(
+              z.object({
+                image_path: z.string().describe("Chemin absolu de l’image clé où ce plan commence."),
+                prompt: z.string().min(3).max(4000).describe("Ce qui se passe dans ce plan : action, mouvement, ambiance."),
+                duree: z.number().int().min(3).max(15).optional().describe("Durée du clip en secondes (5 par défaut)."),
+                negative_prompt: z.string().max(1000).optional(),
+              }),
+            )
+            .min(1)
+            .max(24),
+        ).describe("Les plans du film, dans l’ordre."),
+        format: z.enum(["vertical", "horizontal", "carre"]).default("vertical").describe("Même format pour tout le film : vertical 480×832, horizontal 832×480 ou carre 640×640."),
+        enchainer: bool().default(true).describe("Oui : chaque plan finit sur l’image du plan suivant (images clés). Non : chaque plan est libre."),
+        image_finale_path: z.string().optional().describe("Image sur laquelle le dernier plan doit finir (facultatif)."),
+        ...optionsMontage,
+      },
+    },
+    async (args) => result(() => lancerFilm(args as never)),
+  );
+
+  server.registerTool(
     "monter_film",
     {
       title: "Monter le film",
@@ -471,62 +558,10 @@ export function createMcpServer(): McpServer {
           )
           .min(1)
           .max(40),
-        repliques: z
-          .array(
-            z.object({
-              texte: z.string().max(1000).optional(),
-              audio_path: z.string().optional(),
-              voix: z.string().optional().describe("siwis, tom, gilles, upmc… (voir lister_voix)"),
-              locuteur: z.number().int().min(0).max(20).optional(),
-              debut_secondes: z.number().min(0).describe("Moment où la réplique commence dans le film."),
-              hauteur: z.number().min(0.5).max(2).optional().describe("1 normal, 1.2 plus aigu, 0.85 plus grave."),
-              vitesse: z.number().min(0.5).max(2).optional().describe("1 normal, 1.3 plus rapide."),
-              volume: z.number().min(0).max(3).optional(),
-              sous_titre: z.string().max(1000).optional().describe("Texte du sous-titre pour un son fourni (audio_path). Sans lui, Whisper l’écrit tout seul."),
-            }),
-          )
-          .max(60)
-          .optional(),
+        ...optionsMontage,
         largeur: z.number().int().min(128).max(1920).optional(),
         hauteur_video: z.number().int().min(128).max(1920).optional(),
         images_par_seconde: z.number().int().min(8).max(60).optional(),
-        sous_titres: bool().default(false).describe("Écrit les répliques en bas de l’image au moment où elles sont dites (texte blanc, contour noir)."),
-        fluide: bool().default(false).describe("Double la cadence (24 → 48 images/s) en inventant les images intermédiaires avec FFmpeg : mouvement plus fluide."),
-        transition_secondes: z.number().min(0).max(3).optional().describe("Fondu enchaîné entre les scènes (ex. 0.5). 0 = coupe franche. Chaque fondu raccourcit le film de sa durée : décale les répliques en conséquence."),
-        fondu_debut_secondes: z.number().min(0).max(10).optional().describe("Le film s’ouvre depuis le noir."),
-        fondu_fin_secondes: z.number().min(0).max(10).optional().describe("Le film se ferme au noir."),
-        titre: jsonSouple(
-          z.object({
-            texte: z.string().max(120).describe("Titre du film, affiché au milieu de l’image au début."),
-            sous_titre: z.string().max(160).optional().describe("Petite ligne sous le titre."),
-            duree_secondes: z.number().min(1).max(15).optional().describe("3 secondes par défaut."),
-          }),
-        )
-          .optional()
-          .describe("Titre au début du film."),
-        generique: jsonSouple(
-          z.object({
-            lignes: z.array(z.string().max(120)).min(1).max(12).describe("Lignes du générique, ex. [\"Un film de …\", \"Fait avec 3-2-1-action\"]."),
-            duree_secondes: z.number().min(1).max(20).optional().describe("4 secondes par défaut."),
-          }),
-        )
-          .optional()
-          .describe("Générique de fin sur un écran noir ajouté après la dernière scène."),
-        musique: jsonSouple(
-          z.object({
-            audio_path: z.string().describe("Chemin absolu du fichier de musique de l’utilisateur (.mp3, .wav, .m4a…)."),
-            volume: z.number().min(0).max(2).optional().describe("0.3 par défaut (laisse entendre les voix) ; 1 = volume d’origine."),
-            depart_secondes: z.number().min(0).optional().describe("Où commencer dans la chanson."),
-            fondu_secondes: z.number().min(0).max(10).optional().describe("Fondu au début et à la fin (1.5 par défaut)."),
-            titre: z.string().max(120).optional().describe("Titre de la chanson : affiche une petite étiquette dans un coin, qui défile si le texte est long."),
-            artiste: z.string().max(120).optional().describe("Artiste, affiché après le titre."),
-            pochette_path: z.string().optional().describe("Image de la pochette fournie par l’utilisateur (facultatif), affichée en petit carré dans l’étiquette."),
-            coin: z.enum(["bas_gauche", "bas_droite", "haut_gauche", "haut_droite"]).optional().describe("Coin de l’étiquette (bas_gauche par défaut)."),
-          }),
-        )
-          .optional()
-          .describe("Musique de fond. La musique doit être un fichier que l’utilisateur possède ; l’outil ne télécharge rien."),
-        output_path: z.string().optional(),
       },
     },
     async (args) => {

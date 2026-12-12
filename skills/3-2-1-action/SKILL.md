@@ -51,6 +51,8 @@ Quand l’utilisateur demande un film ou une action précise (« il prend le bâ
 5. **Pauses** : pour un moment calme, utilise la même image en début et en fin.
 6. **Montage** : colle les clips dans l’ordre avec `monter_film` (même `largeur`, `hauteur_video` et `images_par_seconde` que les clips), ajoute les répliques, et donne un `output_path`. Ajoute `sous_titres: true` si l’utilisateur veut lire les répliques à l’écran, et `fluide: true` pour un mouvement plus doux (48 images/s).
 
+**Raccourci : `faire_film`.** Une fois les images clés créées et montrées à l’utilisateur, fais les étapes 4 à 6 d’un seul appel : `faire_film` avec `plans: [{ image_path, prompt }, …]` (une entrée par image clé, dans l’ordre), le `format`, puis les options de montage (`repliques`, `musique`, `titre`, `generique`, `fluide`, `output_path`). L’outil répond tout de suite avec un `numero` : rappelle `recuperer_video` avec ce numéro tant que `statut` vaut `en_cours` (la réponse dit quel clip est en calcul). Préviens l’utilisateur du temps : environ 3 min 30 par clip. Garde les étapes à la main seulement si l’utilisateur veut voir et corriger chaque clip.
+
 Prérequis : `image_fin_path` a besoin du nœud ComfyUI `Wan22FirstLastFrameToVideoLatent` (voir `workflows/README.md`, section « Début + fin »). Si le premier clip échoue en disant que ce nœud manque, ne relance pas les autres : explique à l’utilisateur comment l’installer et demande-lui la permission. S’il ne veut pas, prends le chemin de secours : enchaîne les clips avec `extraire_image` (section précédente), sans image de fin, en décrivant bien l’action de chaque clip.
 
 Conseils :

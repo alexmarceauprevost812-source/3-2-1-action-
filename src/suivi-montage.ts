@@ -8,14 +8,24 @@ import { monterFilm, type MontageInput } from "./montage.js";
  * (Le montage tourne dans l'outil lui-même : si l'outil redémarre, il faut le relancer.)
  */
 type Film = Awaited<ReturnType<typeof monterFilm>>;
-type Montage = { debut: number; fini: boolean; film?: Film; erreur?: unknown; fin: Promise<void> };
+type Montage = { debut: number; fini: boolean; film?: Film; erreur?: unknown; fin: Promise<void>; etape?: string; details?: Record<string, unknown> };
 
 const montages = new Map<string, Montage>();
 
-export function lancerMontage(input: MontageInput): string {
+/**
+ * Lance un travail long en arrière-plan (un montage, ou un film complet : clips puis montage).
+ * `dire` permet au travail d'indiquer où il en est (« clip 3 sur 9 »), pour le suivi.
+ */
+export function lancerTravail(
+  travail: (dire: (etape: string, details?: Record<string, unknown>) => void) => Promise<Film>,
+): string {
   const numero = randomUUID().replace(/-/g, "").slice(0, 12);
   const m: Montage = { debut: Date.now(), fini: false, fin: Promise.resolve() };
-  m.fin = monterFilm(input).then(
+  const dire = (etape: string, details?: Record<string, unknown>) => {
+    m.etape = etape;
+    if (details) m.details = details;
+  };
+  m.fin = travail(dire).then(
     (film) => {
       m.film = film;
       m.fini = true;
@@ -26,9 +36,13 @@ export function lancerMontage(input: MontageInput): string {
     },
   );
   montages.set(numero, m);
-  // Un montage jamais récupéré est oublié après 24 h.
+  // Un travail jamais récupéré est oublié après 24 h.
   setTimeout(() => montages.delete(numero), 24 * 3600_000).unref();
   return numero;
+}
+
+export function lancerMontage(input: MontageInput): string {
+  return lancerTravail(() => monterFilm(input));
 }
 
 export function estUnMontage(numero: string) {
@@ -61,14 +75,17 @@ export async function attendreMontage(numero: string, attenteSecondes: number) {
       type: "film",
       numero,
       ecoule_secondes: Math.round((Date.now() - m.debut) / 1000),
-      message:
-        "Le montage continue en arrière-plan (un film long, surtout en mode fluide, peut prendre quelques minutes).",
+      ...(m.etape ? { etape: m.etape } : {}),
+      ...(m.details ?? {}),
+      message: m.etape
+        ? "Le film se construit en arrière-plan : c’est normal que ce soit long."
+        : "Le montage continue en arrière-plan (un film long, surtout en mode fluide, peut prendre quelques minutes).",
       prochaine_action: {
         outil: "recuperer_video",
         numero,
         attente_secondes: 100,
         consigne:
-          "Rappelle recuperer_video avec ce numéro tant que statut = en_cours. Ne relance pas monter_film et n’invente pas de résultat.",
+          "Rappelle recuperer_video avec ce numéro tant que statut = en_cours. Ne relance ni monter_film ni faire_film, et n’invente pas de résultat.",
       },
     },
   };

@@ -24,11 +24,26 @@
 
 ### 1. Vérifier l'ordinateur (ne change rien)
 
+Ces commandes lisent seulement ; elles n'installent et ne modifient rien.
+
 ```powershell
 node --version
 git --version
-nvidia-smi
+nvidia-smi --query-gpu=name,memory.total --format=csv
+"{0:N0} Go de mémoire vive" -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+Get-PSDrive C | ForEach-Object { "{0:N0} Go libres sur C:" -f ($_.Free / 1GB) }
 ```
+
+Ensuite, **dis clairement à l'utilisateur ce que son ordinateur peut faire**, en mots simples, avant d'aller plus loin :
+
+| Ce que tu vois | Ce que tu dis à l'utilisateur |
+| --- | --- |
+| Carte NVIDIA de 8 Go ou plus, et 40 Go libres | « Ton ordinateur peut tout faire : images, animations, voix et montage. » |
+| Carte NVIDIA de 8 Go ou plus, mais moins de 40 Go libres | « Ton ordinateur est assez fort, mais il manque de place : il faut environ 40 Go libres. » Dis combien il en manque, et ne télécharge aucun modèle avant qu'il ait fait de la place. |
+| Carte NVIDIA de moins de 8 Go | « Ça n'a pas été testé avec moins de 8 Go de mémoire vidéo. On peut essayer, mais les animations risquent d'échouer. La voix et le montage vont marcher. » Laisse-le choisir. |
+| Pas de carte NVIDIA (`nvidia-smi` introuvable) | « Sans carte NVIDIA, l'outil fait quand même la voix, le montage, les sous-titres et la musique. Pour les images et les animations, il faut une carte NVIDIA, ou le mode payant fal.ai. » Demande-lui s'il veut l'installer pour ces fonctions-là. |
+
+Un ordinateur plus puissant que le minimum ne change pas le résultat : il fait les mêmes films, juste plus vite. Ne promets jamais qu'une fonction marchera sur un matériel qui n'a pas été testé ; dis « on peut essayer ».
 
 Si Node.js ou Git manquent, **demande la permission**, puis installe-les (sur Windows : `winget install OpenJS.NodeJS.LTS` et `winget install Git.Git`). Ferme et rouvre le terminal ensuite.
 

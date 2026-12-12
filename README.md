@@ -15,6 +15,35 @@
   <br><em>Faits avec 3-2-1-action depuis un chat, pour 0 $, sur ma propre carte graphique.<br>À gauche : deux clips enchaînés, et une voix qui dit « Ça conduit mieux à deux mains ! ». À droite : une animation avec une pluie Matrix ajoutée derrière le personnage.</em>
 </p>
 
+## 🎬 Démo : « Une journée de gamer », un film d’une minute fait depuis le chat
+
+<p align="center">
+  <img src="docs/demo/une-journee-de-gamer.gif" alt="Démo accélérée : un extraterrestre gamer violet joue à la manette, se fâche, gagne, boit un soda, bâille, fait un pouce, un signe de paix et salue" width="240">
+  <br><em>Version accélérée (×4). Le vrai film dure 1 min 20, en 640 × 640.</em>
+</p>
+
+Ce film a été **réalisé par Claude directement depuis le chat**, avec 3-2-1 action, l’outil créé par Alex Marceau Prevost et Claude. Tout a été calculé sur une RTX 5060 de 8 Go, pour **0 $**.
+
+| Étape | Ce qui s’est passé | Temps réel |
+| --- | --- | --- |
+| 1. Images clés | 11 poses du personnage (manette, colère, victoire, soda…) | ~3 min |
+| 2. Aperçus | les 12 plans, arrêtés au milieu du calcul | ~19 min |
+| 3. Ajuster le tir | Claude repère sur la planche 2 plans ratés et les corrige | ~3 min 30 |
+| 4. Film final | les 12 plans reprennent au point de leur aperçu, puis montage avec titre et générique | ~42 min |
+| **Total** | **1 minute de film** | **~1 h 10** |
+
+**Ajuster le tir, en images.** Une ligne par plan, du début à la fin. À gauche, la première planche : le plan 5 part dans un bras bizarre et le plan 6 dans une flamme orange. À droite, après correction de ces deux plans seulement :
+
+<p align="center">
+  <img src="docs/demo/planche-avant-correction.jpg" alt="Planche des aperçus avant correction, 12 lignes de 6 images" width="240">
+  &nbsp;&nbsp;
+  <img src="docs/demo/planche-apres-correction.jpg" alt="Planche des aperçus après correction des plans 5 et 6" width="240">
+</p>
+
+<p align="center">
+  <img src="docs/demo/credits.jpg" alt="Les trois écrans de crédits du film : ouverture, comment il a été fait, générique" width="720">
+</p>
+
 ## 💸 100 % gratuit, 100 % local
 
 3-2-1-action fait des vidéos complètes (image animée, voix, musique, montage) **sans abonnement ni clé API**. Tout est calculé par ta propre carte graphique.

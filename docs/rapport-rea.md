@@ -6,7 +6,7 @@ Cette étape ne fait que lire : aucun fichier de l'outil n'a été modifié.
 ## 1. Qui a répondu, au juste
 
 - Le serveur MCP `rea` est bien branché dans Claude Code (même commande que dans Codex). Mais `rea` (paquet `rea-agents`) est un outil de **rétro-ingénierie** : il n'a aucune fonction pour poser une question à un modèle.
-- La question a donc été posée directement au modèle local **`qwen35-heretic`** (2,5 Go), par Ollama. Réponse en 168 secondes. ComfyUI était fermé pendant ce temps.
+- La question a donc été posée directement au modèle local **`qwen35-heretic`** (2,5 Go), par Ollama. Réponse en 168 secondes. *Correction : ce rapport disait que ComfyUI était fermé. En fait, Comfy Desktop était ouvert sur le port 8189 ; seul le port 8188 avait été vérifié.*
 - À savoir : l'Ollama qui tourne sur l'ordinateur (port 11434) ne voit **aucun modèle**. Son journal dit qu'il lit `C:\Users\Alexm\.ollama\models` (vide), alors que les modèles sont dans `D:\ollama\models`. Pour ce test, un deuxième Ollama temporaire a été démarré sur le port 11435 avec le bon dossier, puis arrêté. Aucun réglage n'a été changé.
 
 ## 2. La question posée
@@ -136,3 +136,52 @@ Les trois touchent surtout du texte dans `src/server.ts`. Rien n'est fait tant q
 3. **Expliquer `apercu_etape` dans `faire_film`.** Reprendre la phrase de `lancer_animation` : étape de calcul sur 20, plus tôt = plus rapide mais plus flou, 6 par défaut, avec les temps mesurés.
 
 À décider plus tard, à part : une `graine` facultative par plan dans `faire_film` (remarque 2), et les deux points de solidité ci-dessus.
+
+## 6. Deuxième test, après les 3 corrections (12 décembre 2026)
+
+### Conditions
+
+- Même modèle (`qwen35-heretic`), même question, mêmes réglages. Cette fois avec l'Ollama normal (port 11434). Seules les descriptions ont changé.
+- Les réponses d'un modèle changent d'une fois à l'autre. La question a donc été posée **3 fois avec les nouvelles descriptions**, et **3 fois de plus avec les anciennes** pour comparer.
+- Comfy Desktop était **ouvert mais au repos** (port 8189 : file vide, aucun modèle chargé sur la carte). Il n'a pas été fermé, parce que c'est Alex qui l'avait ouvert.
+- C'est un test de **lecture** : le modèle explique ce qu'il ferait, il n'appelle pas vraiment les outils.
+
+### Avant et après : comment le modèle finit le film quand les plans sont bons
+
+| Essai | Descriptions | Ce que le modèle fait | Bon ? |
+|---|---|---|---|
+| 1er test | anciennes | rappelle `recuperer_video` (le piège) | Non |
+| avant 1 | anciennes | rappelle `recuperer_video` (le piège) | Non |
+| avant 2 | anciennes | passe par `monter_film` | Non |
+| avant 3 | anciennes | rappelle `recuperer_video` (le piège) | Non |
+| après 1 | nouvelles | `continuer_film` sans corrections, puis `recuperer_video` jusqu'à `termine` | **Oui** |
+| après 2 | nouvelles | relance `faire_film` au complet, sans aperçu | Non |
+| après 3 | nouvelles | `continuer_film` sans corrections, puis `recuperer_video` jusqu'à `termine` | **Oui** |
+
+**Avant : 0 sur 4. Après : 2 sur 3.** Le piège de départ (rappeler `recuperer_video` au lieu de `continuer_film`) est apparu 3 fois sur 4 avant, et 0 fois sur 3 après.
+
+Extrait de « après 3 » :
+
+> Si tous les plans sont bons (ou après les corrections), utiliser à nouveau `continuer_film` : `corrections` : Vide (ou absent). L'outil montera le film complet. Utiliser `recuperer_video` jusqu'à ce que le statut soit `termine`.
+
+Extrait de « après 2 », l'essai raté :
+
+> Si tous sont bons, lancer `faire_film` une dernière fois sans le paramètre `aperçu`.
+
+### Ce qu'il faut en retenir
+
+- Les corrections aident clairement, mais 3 essais, c'est peu : ce n'est pas une garantie.
+- Dans l'essai raté, on obtiendrait quand même un film, mais tout serait recalculé avec d'autres graines : les aperçus approuvés ne serviraient à rien.
+- Si une IA retombe dans le piège, `recuperer_video` lui répond maintenant `apercus_prets` et lui dit d'appeler `continuer_film`, au lieu de « Aucune vidéo numéro… ». Un test automatique le vérifie.
+- Le statut `termine` est maintenant cité correctement dans les 3 essais.
+- `apercu_etape` et `image_finale_path` reviennent encore dans les remarques des 3 essais. Ces nouvelles remarques n'ont pas été vérifiées une par une dans le code.
+- Idée pour plus tard : ajouter dans `faire_film` « ne relance pas faire_film après les aperçus ».
+
+### Bogue trouvé en lançant les tests
+
+`npm run check` donnait 2 échecs sur 67, sans lien avec les 3 corrections :
+
+1. **Vrai bogue Windows, déjà là avant.** Quand l'outil se fermait, ComfyUI se fermait avec lui, même avec une vidéo en calcul. Corrigé dans `src/comfy-auto.ts`. Vérifié avec le faux ComfyUI des tests, pas encore avec le vrai.
+2. **Un test lançait le vrai ComfyUI de l'ordinateur.** Les tests `film` et `local` coupent maintenant le démarrage automatique.
+
+Après correction : 67 tests réussis sur 67.

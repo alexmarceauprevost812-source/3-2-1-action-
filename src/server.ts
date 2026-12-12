@@ -462,7 +462,7 @@ export function createMcpServer(): McpServer {
         apercu: bool()
           .default(false)
           .describe("IA locale : AJUSTER LE TIR. Calcule seulement le début de la vraie vidéo, puis en sort un aperçu flou qui montre le mouvement à venir (environ la moitié du temps d’une vidéo). Récupère-le avec recuperer_video et regarde-le. Mouvement bon → continuer_animation avec le même numéro : le calcul reprend au même point, rien n’est refait. Mouvement mauvais → arreter_calcul, corrige la description, relance. À préférer à tir_essai : l’aperçu est le vrai début de la vraie vidéo."),
-        apercu_etape: entierSouple(2, 18).optional().describe("IA locale : étape sur 20 où l’aperçu est pris (8 par défaut). Plus tôt = plus rapide mais plus flou."),
+        apercu_etape: entierSouple(2, 18).optional().describe("IA locale : étape sur 20 où l’aperçu est pris (6 par défaut). Mesuré sur une RTX 5060 pour 5 s de vidéo : étape 4 ≈ 82 s, étape 6 ≈ 95 s, étape 8 ≈ 114 s. Plus tôt = plus rapide mais plus flou ; 4 suffit pour une image simple."),
         output_path: z.string().optional().describe("Chemin absolu facultatif du .mp4 à créer."),
       },
     },

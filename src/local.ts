@@ -72,7 +72,7 @@ export const ETAPES_BROUILLON = 12;
 /** Tir d’essai : assez d’étapes pour voir le mouvement, pas assez pour les détails. */
 export const ETAPES_ESSAI = 6;
 /** Aperçu : étape par défaut où l’on regarde ce que la vidéo va devenir (sur ETAPES). */
-export const ETAPE_APERCU = 8;
+export const ETAPE_APERCU = 6;
 /** Nœuds du workflow d’aperçu : la branche aperçu (partie 1) et la branche suite (partie 2). */
 const NOEUDS_APERCU = ["71", "72", "73", "74"];
 const NOEUDS_SUITE = ["80", "81", "82", "83"];

@@ -84,7 +84,7 @@ Utilisé par `lancer_animation` avec `apercu=true`, puis par `continuer_animatio
 
 Le calcul de 20 étapes est coupé en deux envois :
 
-1. **Aperçu** : les étapes 0 à N (N = `apercu_etape`, 8 par défaut), puis un seul pas « débruitage complet » qui montre ce que la vidéo va devenir. La vidéo d’aperçu est floue, mais c’est le vrai début du vrai calcul.
+1. **Aperçu** : les étapes 0 à N (N = `apercu_etape`, 6 par défaut), puis un seul pas « débruitage complet » qui montre ce que la vidéo va devenir. La vidéo d’aperçu est floue, mais c’est le vrai début du vrai calcul.
 2. **Suite** (`continuer_animation`) : les étapes N à 20. Le début est exactement le même nœud, avec les mêmes entrées : ComfyUI le reprend de sa mémoire au lieu de le refaire, tant qu’aucun autre calcul n’est passé entre les deux.
 
 Si le mouvement de l’aperçu est mauvais, `arreter_calcul` l’abandonne : on a dépensé environ la moitié du temps d’une vidéo au lieu de tout.

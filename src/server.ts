@@ -164,7 +164,13 @@ function videoContent(video: LocalVideo) {
     { type: "text", text: JSON.stringify(video.info, null, 2) },
   ];
   const uri = pathToFileURL(video.savedPath).toString();
-  if (video.data.length <= config.inlineVideoMaxBytes) {
+  if (video.data.length > config.inlineVideoMaxBytes) {
+    const mo = (video.data.length / 1024 / 1024).toFixed(1);
+    content.push({
+      type: "text",
+      text: `La vidéo fait ${mo} Mo : trop gros pour revenir dans la conversation. Elle est gardée ici : ${video.savedPath}. Pour la vérifier, utilise planche_contact avec ce chemin.`,
+    });
+  } else {
     content.push({
       type: "resource",
       resource: { uri, mimeType: video.mimeType, blob: video.data.toString("base64") },

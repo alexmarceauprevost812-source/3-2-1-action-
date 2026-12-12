@@ -337,7 +337,8 @@ export async function continuerFilm(numero: string, corrections: Correction[] = 
   for (const i of ordre) {
     const suite = await continuerAnimationLocal(etat.apercus[i]!.numero);
     clips[i] = suite.numero;
-    estimation += suite.temps_estime_secondes;
+    // Seul le premier plan profite de la mémoire de ComfyUI ; les autres refont leur début (~35 % de plus).
+    estimation += suite.temps_estime_secondes + (i === etat.dernier ? 0 : Math.round(suite.temps_estime_secondes * 0.35));
   }
   await unlink(fichierEtat(numero)).catch(() => undefined);
   lancerTravail((dire) => attendreEtMonter(dire, clips, etat.format, etat.montage, estimation), numero);

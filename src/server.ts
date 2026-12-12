@@ -14,7 +14,7 @@ import { enregistrerVoix, listerMicros, transcrire } from "./ecoute.js";
 import { clonerVoix } from "./clonage.js";
 import { creerImage, retoucherImage } from "./image.js";
 import { SIGNATURE } from "./signature.js";
-import { extraireImage } from "./extraire.js";
+import { extraireImage, plancheContact } from "./extraire.js";
 import { analyzeVideo, type VideoAnalysisInput } from "./video.js";
 
 /**
@@ -331,6 +331,39 @@ export function createMcpServer(): McpServer {
     async (args) => {
       try {
         return reponseImages(await retoucherImage(args as never), "Image retouchée localement par 3-2-1-action");
+      } catch (error) {
+        return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
+      }
+    },
+  );
+
+  server.registerTool(
+    "planche_contact",
+    {
+      title: "Voir une vidéo d’un coup d’œil",
+      description:
+        "Met plusieurs images d’une vidéo (8 par défaut, réparties du début à la fin) dans UNE seule image, à lire de gauche à droite. C’est la façon rapide de juger un mouvement : à utiliser sur un aperçu (lancer_animation avec apercu=true) avant de décider entre continuer_animation et arreter_calcul, ou sur une vidéo finie pour la vérifier. Gratuit, avec FFmpeg.",
+      inputSchema: {
+        video_path: z.string().describe("Chemin absolu de la vidéo .mp4."),
+        images: entierSouple(2, 16).default(8).describe("Nombre d’images sur la planche (2 à 16)."),
+        output_path: z.string().optional().describe("Chemin absolu facultatif d’un nouveau fichier .jpg."),
+      },
+    },
+    async (args) => {
+      try {
+        const planche = await plancheContact({
+          video_path: String(args.video_path),
+          images: args.images as number | undefined,
+          output_path: args.output_path as string | undefined,
+        });
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(planche.info, null, 2) },
+            ...(config.imageDansChat
+              ? [{ type: "image" as const, data: planche.data.toString("base64"), mimeType: planche.mimeType }]
+              : []),
+          ],
+        };
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: publicError(error) }] };
       }

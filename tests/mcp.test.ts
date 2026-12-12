@@ -41,6 +41,7 @@ describe("serveur MCP réel", () => {
       "lister_micros",
       "lister_voix",
       "monter_film",
+    "planche_contact",
       "questionner_video",
       "recuperer_video",
       "regarder_video",

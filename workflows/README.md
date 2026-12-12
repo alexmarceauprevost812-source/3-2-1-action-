@@ -92,3 +92,5 @@ Si le mouvement de l’aperçu est mauvais, `arreter_calcul` l’abandonne : on 
 Ce workflow utilise le sampler `euler` (et non `uni_pc`) : avec lui, couper le calcul en deux donne le même résultat qu’un calcul d’un seul coup.
 
 Marqueurs : ceux de l’animation, plus `__ETAPE_APERCU__` et `__ETAPE_APERCU_FIN__`. Les nœuds 71 à 74 sont la branche aperçu, 80 à 83 la branche suite ; l’outil enlève celle qui ne sert pas. Pour un autre workflow, mets `COMFYUI_WORKFLOW_APERCU` dans `.env`.
+
+L’aperçu marche aussi avec une image de fin (`animation-apercu-debut-fin.json`, même nœud communautaire que « Début + fin ») : c’est la façon la plus sûre d’imposer un geste précis, et l’aperçu montre le chemin que la vidéo prend entre les deux images.

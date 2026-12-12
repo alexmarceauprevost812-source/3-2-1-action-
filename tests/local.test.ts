@@ -19,6 +19,7 @@ let perdue = false;
 let panneHistorique = false;
 let transportEnv: Record<string, string> = {};
 let uploads = 0;
+let arrets: unknown[] = [];
 let tmp = "";
 let client: Client;
 let transport: StdioClientTransport;
@@ -67,6 +68,11 @@ beforeAll(async () => {
   app.get("/test/perdue/:v", (req, res) => {
     perdue = req.params.v === "1";
     res.json({ perdue });
+  });
+  app.post("/interrupt", (req, res) => {
+    arrets.push(req.body);
+    bloquer = false;
+    res.json({});
   });
   app.get("/view", (_req, res) => res.type("video/mp4").send(FAKE_MP4));
   await new Promise<void>((resolve) => {
@@ -217,6 +223,42 @@ describe("moteur local (ComfyUI)", () => {
     expect(lastPrompt?.["3"].inputs.width).toBe(640);
     expect(lastPrompt?.["3"].inputs.steps).toBe(20);
     expect(lastPrompt?.["3"].inputs.length).toBe(121); // 5 s
+  }, 20_000);
+
+  it("tir d’essai : la vidéo au complet en 6 étapes, avec la graine demandée", async () => {
+    const response = await client.callTool({
+      name: "animer_image",
+      arguments: { image_path: path.join(tmp, "main.png"), prompt: "tir d’essai", format: "carre", tir_essai: true, graine: 77 },
+    });
+    expect(response.isError).toBeFalsy();
+    expect(lastPrompt?.["3"].inputs.steps).toBe(6);
+    expect(lastPrompt?.["3"].inputs.length).toBe(121); // 5 s au complet, pas 3 s
+    expect(lastPrompt?.["3"].inputs.seed).toBe(77);
+    const info = JSON.parse((response.content as Array<{ text: string }>)[0].text);
+    expect(info).toMatchObject({ tir_essai: true, graine: 77 });
+    expect(info.conseil_tir_essai).toContain("graine=77");
+  }, 20_000);
+
+  it("arreter_calcul arrête la vidéo en calcul et oublie son numéro", async () => {
+    await fetch(`http://127.0.0.1:${port}/test/bloquer/1`);
+    try {
+      const lance = await client.callTool({
+        name: "lancer_animation",
+        arguments: { image_path: path.join(tmp, "main.png"), prompt: "à arrêter", format: "carre" },
+      });
+      const { numero } = JSON.parse((lance.content as Array<{ text: string }>)[0].text);
+      arrets = [];
+      const arret = await client.callTool({ name: "arreter_calcul", arguments: { numero } });
+      expect(arret.isError, JSON.stringify(arret.content)).toBeFalsy();
+      const info = JSON.parse((arret.content as Array<{ text: string }>)[0].text);
+      expect(info).toMatchObject({ statut: "arrete", numero, action: "calcul arrêté sur la carte graphique" });
+      expect(arrets).toEqual([{ prompt_id: "tache-1" }]);
+      // Le numéro n'existe plus : un deuxième arrêt est refusé proprement.
+      const encore = await client.callTool({ name: "arreter_calcul", arguments: { numero } });
+      expect(encore.isError).toBe(true);
+    } finally {
+      await fetch(`http://127.0.0.1:${port}/test/bloquer/0`);
+    }
   }, 20_000);
 
   it("accepte « true » en texte pour un booléen (IA avec une vieille liste d’outils)", async () => {
